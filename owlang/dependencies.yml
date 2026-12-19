@@ -1,0 +1,13 @@
+format: 1
+repositories:
+  - id: github
+    url: https://github.com
+dependencies:
+  - name: owsystem
+    repository: github
+    path: OW-Programing-Language/ow-lang
+    version: 672b276939a94ddf67057ab9922b7a2051433538
+  - name: owcord
+    repository: github
+    path: OW-Programing-Language/OWCord
+    version: main
