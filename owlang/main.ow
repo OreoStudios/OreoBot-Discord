@@ -1,0 +1,17 @@
+# Native OreoBot entry point: initial interaction vertical slice.
+import "@owcord/native/NativeInteractions.ow"
+import "@owcord/native/NativeGateway.ow"
+
+fn oreobot_dispatch(event ptr) -> int:
+  if: system_json_string(event,"t") != "INTERACTION_CREATE"
+    return: 0
+  set interaction: ow_sys_json_get(event,"d")
+  if: system_json_int(interaction,"type") != 2
+    return: 0
+  set command: ow_sys_json_get(interaction,"data")
+  if: system_json_string(command,"name") != "ping"
+    return: 0
+  return: native_interaction_reply(system_json_string(interaction,"id"),system_json_string(interaction,"token"),native_private_text("Pong!"))
+
+main:
+  print: "OreoBot native interaction module initialized"
