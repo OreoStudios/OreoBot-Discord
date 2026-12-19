@@ -1,0 +1,30 @@
+name: OreoBot native OWLang
+on:
+  push:
+    paths: ['owlang/**', '.github/workflows/owlang-native.yml']
+  pull_request:
+    paths: ['owlang/**', '.github/workflows/owlang-native.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: OW-Programing-Language/ow-lang
+          ref: 672b276939a94ddf67057ab9922b7a2051433538
+          path: .build/ow-lang
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: sudo apt-get update && sudo apt-get install -y clang pkg-config libyaml-dev libcurl4-openssl-dev libssl-dev libsqlite3-dev libjson-c-dev
+      - run: mvn -B -ntp -f .build/ow-lang/pom.xml -DskipTests package
+      - run: |
+          java -jar .build/ow-lang/target/OwIDE.jar deps install owlang
+          java -jar .build/ow-lang/target/OwIDE.jar llvm owlang/main.ow /tmp/oreobot.ll
+          clang -g -fsanitize=address,undefined /tmp/oreobot.ll .build/ow-lang/native-system/ow_system.c .build/ow-lang/native-system/ow_system_extra.c $(pkg-config --cflags --libs yaml-0.1 libcurl openssl sqlite3 json-c) -o /tmp/oreobot
+          /tmp/oreobot
