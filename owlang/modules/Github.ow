@@ -1,0 +1,311 @@
+import "Common.ow"
+
+# GitHub notifications: /github, and the web server GitHub sends events to.
+
+global github_server ptr: native_null()
+global github_stop int: 0
+
+fn github_commands(commands ptr) -> int:
+  set command: discord_command(commands, "github", "Manage GitHub repository notifications", "8")
+  set sub: discord_option(command, 1, "subscribe", "Subscribe a channel to a GitHub repository's events", 0)
+  call: discord_option(sub, 3, "repo", "Repository in owner/repo format", 1)
+  call: discord_option(sub, 7, "channel", "Channel to post notifications in", 1)
+  call: discord_option(sub, 3, "events", "Comma-separated: push,pull_request,create,delete,release (default: all)", 0)
+  set sub: discord_option(command, 1, "unsubscribe", "Remove a GitHub repository subscription", 0)
+  call: discord_option(sub, 3, "repo", "Repository in owner/repo format", 1)
+  call: discord_option(command, 1, "list", "List all GitHub repository subscriptions", 0)
+  return: 0
+
+fn github_slash(name string, event ptr) -> int:
+  if: name != "github"
+    return: 0
+  switch: discord_subcommand(event)
+    case "subscribe":
+      call: github_subscribe(event)
+    case "unsubscribe":
+      call: github_unsubscribe(event)
+    case "list":
+      call: github_list(event)
+    default:
+      return: 1
+  return: 1
+
+# ---- subscriptions ----
+
+fn github_subscriptions(guild string) -> ptr:
+  return: child_array(guild_state(guild), "github_subscriptions")
+
+fn github_typed_repo(event ptr) -> string:
+  return: text_lower(text_trim(discord_option_text(event, "repo", ""), ""))
+
+# Returns 1 when there was a subscription to remove.
+fn github_forget(guild string, repo string) -> int:
+  set listed: github_subscriptions(guild)
+  set i: 0
+  while: i < json_size(listed)
+    if: json_string(json_item(listed, i), "repo") == repo
+      call: json_remove_at(listed, i)
+      return: 1
+    set i: i + 1
+  return: 0
+
+fn github_typed_events(event ptr) -> ptr:
+  set out: json_array()
+  set parts: text_split(discord_option_text(event, "events", ""), ",")
+  set i: 0
+  while: i < json_size(parts)
+    set name: text_trim(text_lower(json_as_text(json_item(parts, i))), "")
+    if: name != ""
+      call: json_push_text(out, name)
+    set i: i + 1
+  if: json_size(out) == 0
+    return: json_parse("[\"push\",\"pull_request\",\"create\",\"delete\",\"release\"]")
+  return: out
+
+fn github_subscribe(event ptr) -> int:
+  set guild: guild_of(event)
+  set repo: github_typed_repo(event)
+  set channel: discord_option_text(event, "channel", "")
+  if: not contains(repo, "/")
+    return: respond(event, "❌ Repository must be in `owner/repo` format.", 1)
+  set events: github_typed_events(event)
+  set entry: json_object()
+  call: json_set_text(entry, "repo", repo)
+  call: json_set_text(entry, "channel_id", channel)
+  call: json_set(entry, "events", events)
+  call: github_forget(guild, repo)
+  call: json_push(github_subscriptions(guild), entry)
+  call: guild_save(guild)
+  return: respond(event, "✅ Subscribed to `" + repo + "` → <#" + channel + ">\nEvents: `" + text_join(events, ", ") + "`", 1)
+
+fn github_unsubscribe(event ptr) -> int:
+  set guild: guild_of(event)
+  set repo: github_typed_repo(event)
+  set found: github_forget(guild, repo)
+  call: guild_save(guild)
+  if: not found
+    return: respond(event, "❌ No subscription found for `" + repo + "`.", 1)
+  return: respond(event, "✅ Unsubscribed from `" + repo + "`.", 1)
+
+fn github_list(event ptr) -> int:
+  set listed: github_subscriptions(guild_of(event))
+  if: json_size(listed) == 0
+    return: respond(event, "No GitHub subscriptions configured. Use `/github subscribe` to add one.", 1)
+  set text: "**GitHub Subscriptions**\n\n"
+  set i: 0
+  while: i < json_size(listed)
+    set entry: json_item(listed, i)
+    set text: text + "• `" + json_string(entry, "repo") + "` → <#" + json_string(entry, "channel_id") + ">\n  Events: `" + text_join(json_get(entry, "events"), ", ") + "`\n\n"
+    set i: i + 1
+  return: respond(event, text, 1)
+
+# ---- web server ----
+
+fn github_online() -> int:
+  if: not cfg_flag("github.enabled")
+    return: 0
+  set port: cfg_int("github.webhook_port")
+  if: port == 0
+    set port: 8080
+  set github_server: http_listen("", port, 10485760)
+  if: github_server == native_null()
+    return: log_line("ERROR", "github webhook server stopped: cannot listen on port " + port)
+  call: log_line("INFO", "github webhook server listening addr=:" + port)
+  if: cfg_text("github.webhook_secret") == ""
+    call: log_line("WARN", "github.webhook_secret is empty: anyone who can reach this port can post notifications")
+  return: ow_rt_spawn(native_callback("github_serve_task"), "")
+
+fn github_offline() -> int:
+  set github_stop: 1
+  return: 0
+
+fn github_serve_task(unused int) -> int:
+  while: not github_stop and not runtime_stopping()
+    set mark: pool_mark()
+    set request: http_next(github_server, 500.0)
+    if: request != native_null()
+      # Discord may make a delivery wait, so each has its own task.
+      set token: request_share(request)
+      if: ow_rt_spawn(native_callback("github_request_task"), token) != 0
+        call: github_request(request_adopt(token))
+    call: pool_release(mark)
+  return: 0
+
+fn github_request_task(unused int) -> int:
+  return: github_request(request_adopt(task_payload()))
+
+fn github_refuse(request ptr, status int, reason string) -> int:
+  return: request_reply_text(request, status, "text/plain; charset=utf-8", reason + "\n")
+
+# Without a configured secret every request is accepted, as in the Go bot.
+fn github_signed(request ptr) -> int:
+  set secret: cfg_text("github.webhook_secret")
+  if: secret == ""
+    return: 1
+  set wanted: "sha256=" + blob_hex(crypto_hmac("sha256", blob_text(secret), request_body(request)))
+  return: crypto_equal(request_header(request, "X-Hub-Signature-256"), wanted)
+
+fn github_request(request ptr) -> int:
+  if: request_path(request) != "/github/webhook"
+    return: github_refuse(request, 404, "404 page not found")
+  if: not github_signed(request)
+    return: github_refuse(request, 401, "invalid signature")
+  set event: request_header(request, "X-GitHub-Event")
+  if: event == ""
+    return: request_reply_text(request, 200, "", "")
+  set text: blob_as_text(request_body(request))
+  set payload: json_parse(text)
+  if: json_kind(payload) != "object" and text_trim(text, "") != "null"
+    return: github_refuse(request, 400, "invalid json")
+  call: github_notify(event, payload)
+  return: request_reply_text(request, 200, "", "")
+
+fn github_notify(event string, payload ptr) -> int:
+  set repo: text_lower(github_repo(payload))
+  if: repo == ""
+    return: 0
+  set embed: github_embed(event, payload)
+  if: embed == native_null()
+    return: 0
+  call: github_send(json_copy(cfg("github.subscriptions")), "config notification", repo, event, embed)
+  set guilds: json_keys(guild_states)
+  set i: 0
+  while: i < json_size(guilds)
+    # A copy: somebody may unsubscribe while a message is on its way.
+    call: github_send(json_copy(github_subscriptions(json_as_text(json_item(guilds, i)))), "notification", repo, event, embed)
+    set i: i + 1
+  return: 1
+
+fn github_send(listed ptr, what string, repo string, event string, embed ptr) -> int:
+  set i: 0
+  while: i < json_size(listed)
+    set entry: json_item(listed, i)
+    if: text_lower(json_string(entry, "repo")) == repo and list_has(json_get(entry, "events"), event)
+      set channel: json_string(entry, "channel_id")
+      set sent: discord_send_embed(channel, embed)
+      if: not discord_ok(sent)
+        call: log_line("WARN", "github: failed to send " + what + " channel=" + channel + ": " + discord_error(sent))
+    set i: i + 1
+  return: 0
+
+# ---- embeds ----
+
+# A text field; anything that is not text reads as "".
+fn github_text(doc ptr, key string) -> string:
+  if: json_kind(json_get(doc, key)) != "string"
+    return: ""
+  return: json_string(doc, key)
+
+# At most limit bytes, then "…". Bytes of a character cut in half become U+FFFD,
+# as they did in the Go bot.
+fn github_cut(text string, limit int) -> string:
+  if: text_size(text) <= limit
+    return: text
+  return: blob_as_text(blob_text(text_sub(text, 0, limit))) + "…"
+
+fn github_repo(payload ptr) -> string:
+  return: github_text(json_get(payload, "repository"), "full_name")
+
+# Every embed names the sender above and the repository below.
+fn github_card(payload ptr, action string, title string, text string, url string, colour int, footer string) -> ptr:
+  set sender: json_get(payload, "sender")
+  set author: json_object()
+  if: github_text(sender, "login") + action != ""
+    call: json_set_text(author, "name", github_text(sender, "login") + action)
+  if: github_text(sender, "html_url") != ""
+    call: json_set_text(author, "url", github_text(sender, "html_url"))
+  if: github_text(sender, "avatar_url") != ""
+    call: json_set_text(author, "icon_url", github_text(sender, "avatar_url"))
+  set embed: discord_embed(title, text, colour)
+  call: json_set(embed, "author", author)
+  if: url != ""
+    call: json_set_text(embed, "url", url)
+  call: discord_embed_footer(embed, footer)
+  return: embed
+
+# native_null() for events nobody is told about.
+fn github_embed(event string, payload ptr) -> ptr:
+  switch: event
+    case "push":
+      return: github_push(payload)
+    case "pull_request":
+      return: github_pull(payload)
+    case "create":
+      return: github_created(payload)
+    case "delete":
+      return: github_deleted(payload)
+    case "release":
+      return: github_release(payload)
+    default:
+      return: native_null()
+
+# The first five commits, one line each.
+fn github_commits(commits ptr) -> string:
+  set text: ""
+  set shown: 0
+  set i: 0
+  while: i < json_size(commits)
+    if: shown >= 5
+      return: text + "*...and " + (json_size(commits) - 5) + " more*\n"
+    set commit: json_item(commits, i)
+    if: json_kind(commit) == "object"
+      set subject: json_as_text(json_item(text_split(github_text(commit, "message"), "\n"), 0))
+      set text: text + "[`" + text_sub(github_text(commit, "id"), 0, 7) + "`](" + github_text(commit, "url") + ") " + github_cut(subject, 72) + "\n"
+      set shown: shown + 1
+    set i: i + 1
+  return: text
+
+fn github_push(payload ptr) -> ptr:
+  set repo: github_repo(payload)
+  set branch: github_text(payload, "ref")
+  if: starts_with(branch, "refs/heads/")
+    set branch: text_sub(branch, len("refs/heads/"), -1)
+  set commits: json_get(payload, "commits")
+  if: json_kind(commits) != "array"
+    set commits: json_array()
+  set url: first_text(github_text(payload, "compare"), github_text(json_get(payload, "repository"), "html_url"))
+  return: github_card(payload, "", "[" + repo + ":" + branch + "] " + json_size(commits) + " new commit(s)", github_commits(commits), url, 7506394, repo)
+
+fn github_pull(payload ptr) -> ptr:
+  set pull: json_get(payload, "pull_request")
+  if: json_kind(pull) != "object"
+    return: native_null()
+  set repo: github_repo(payload)
+  set action: github_text(payload, "action")
+  set colour: 16705372
+  set emoji: "🔄"
+  if: action == "opened"
+    set colour: 5763719
+    set emoji: "🟢"
+  if: action == "closed"
+    if: json_flag(pull, "merged")
+      set colour: 7291585
+      set emoji: "🔀"
+      set action: "merged"
+    else:
+      set colour: 15548997
+      set emoji: "🔴"
+  set title: emoji + " [" + repo + "] PR #" + text_fixed(json_decimal(pull, "number"), 0) + ": " + github_text(pull, "title")
+  return: github_card(payload, " " + action, title, github_cut(github_text(pull, "body"), 300), github_text(pull, "html_url"), colour, repo)
+
+fn github_created(payload ptr) -> ptr:
+  set repo: github_repo(payload)
+  set title: "🌿 [" + repo + "] New " + github_text(payload, "ref_type") + " created: " + github_text(payload, "ref")
+  return: github_card(payload, "", title, "", github_text(json_get(payload, "repository"), "html_url"), 5763719, repo)
+
+fn github_deleted(payload ptr) -> ptr:
+  set repo: github_repo(payload)
+  set title: "🗑️ [" + repo + "] " + github_text(payload, "ref_type") + " deleted: " + github_text(payload, "ref")
+  return: github_card(payload, "", title, "", github_text(json_get(payload, "repository"), "html_url"), 15548997, repo)
+
+fn github_release(payload ptr) -> ptr:
+  set release: json_get(payload, "release")
+  if: github_text(payload, "action") != "published" or json_kind(release) != "object"
+    return: native_null()
+  set repo: github_repo(payload)
+  set tag: github_text(release, "tag_name")
+  set emoji: "🚀"
+  if: json_flag(release, "prerelease")
+    set emoji: "🧪"
+  set title: emoji + " [" + repo + "] Release: " + first_text(github_text(release, "name"), tag)
+  return: github_card(payload, "", title, github_cut(github_text(release, "body"), 400), github_text(release, "html_url"), 5793266, repo + " • " + tag)

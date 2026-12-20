@@ -1,0 +1,6 @@
+{
+  "discord": {"token": "test-token", "guild_id": "300000000000000001"},
+  "permissions": {"admin_roles": ["Boss"]},
+  "welcome": {"enabled": true, "channel_id": "400000000000000002", "embed": {"title": "Welcome", "message": "Hi %joined_user%"}},
+  "database": {"driver": "sqlite"}
+}
