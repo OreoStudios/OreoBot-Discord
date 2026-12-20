@@ -1,0 +1,237 @@
+import "Common.ow"
+import "@owsystem/native-system/Mongo.ow"
+
+# Which Discord account belongs to which Minecraft account, and the codes that
+# link them. Kept in data/mc_links or in MongoDB; the game server's plugin
+# confirms codes in the same place. A link is {discord_id, uuid, username, linked_at}.
+global mclinks_kind string: ""
+global mclinks_db ptr: native_null()
+# Codes of the file store: code -> {"user": id, "until": Unix time}
+global mclinks_codes ptr: native_null()
+
+fn mclinks_start() -> int:
+  if: cfg_text("minecraft.link_backend") != "mongodb"
+    call: mclinks_start_files()
+    return: log_line("INFO", "mc link backend backend=file")
+  set problem: mclinks_start_mongo(cfg_text("database.mongodb.uri"), cfg_text("database.mongodb.database"))
+  if: problem == ""
+    return: log_line("INFO", "mc link backend backend=mongodb")
+  call: log_line("WARN", "[MC] Failed to initialise MongoDB link store, falling back to file store: " + problem)
+  call: mclinks_start_files()
+  return: log_line("INFO", "mc link backend backend=file (fallback)")
+
+fn mclinks_ready() -> int:
+  return: mclinks_kind != ""
+
+# Later calls fail, or finish if they already run.
+fn mclinks_stop() -> int:
+  set db: mclinks_db
+  set mclinks_db: native_null()
+  return: mongo_close(db)
+
+# The link of a Discord account, native_null() when it has none.
+fn mclinks_find(user string) -> ptr:
+  if: mclinks_kind == "mongodb"
+    return: json_item(mongo_find(mclinks_db, "discord_links", mclinks_by("discord_id", user), json_parse("{\"limit\":1}")), 0)
+  return: mclinks_read(user)
+
+# Returns 1 when stored.
+fn mclinks_save(link ptr) -> int:
+  if: mclinks_kind == "mongodb"
+    return: mongo_replace(mclinks_db, "discord_links", mclinks_by("discord_id", json_string(link, "discord_id")), link, 1) == 0
+  return: file_write(mclinks_path(json_string(link, "discord_id")), json_write(link, 1)) == 0
+
+# Returns "" or an error text.
+fn mclinks_delete(user string) -> string:
+  if: mclinks_kind == "mongodb"
+    set deleted: mongo_delete(mclinks_db, "discord_links", mclinks_by("discord_id", user), 1)
+    if: deleted < 0
+      return: mongo_error()
+    if: deleted == 0
+      return: "not found"
+    return: ""
+  set path: mclinks_path(user)
+  if: file_remove(path) == 0
+    return: ""
+  if: file_exists(path)
+    return: "remove " + path + ": permission denied"
+  return: "remove " + path + ": no such file or directory"
+
+fn mclinks_all() -> ptr:
+  if: mclinks_kind == "mongodb"
+    return: mongo_find(mclinks_db, "discord_links", native_null(), native_null())
+  set out: json_array()
+  set files: file_list("data/mc_links")
+  set i: 0
+  while: i < json_size(files)
+    set name: json_as_text(json_item(files, i))
+    if: ends_with(name, ".json")
+      set link: mclinks_read(text_sub(name, 0, len(name) - 5))
+      if: link != native_null()
+        call: json_push(out, link)
+    set i: i + 1
+  return: out
+
+# Offers a code to the game server until the given time. Returns 1 when stored.
+fn mclinks_offer(code string, user string, guild string, until float) -> int:
+  if: mclinks_kind == "mongodb"
+    call: mongo_delete(mclinks_db, "discord_link_pending", mclinks_by("discord_id", user), 0)
+    set doc: mclinks_by("code", code)
+    call: json_set_text(doc, "discord_id", user)
+    call: json_set_text(doc, "guild_id", guild)
+    call: json_set(doc, "expires_at", mongo_date(until))
+    call: json_set(doc, "created_at", mongo_date(time_now()))
+    return: mongo_insert(mclinks_db, "discord_link_pending", doc) == 0
+  call: mclinks_forget_codes(user)
+  call: mclinks_remember_code(code, user, until)
+  set doc: json_object()
+  call: json_set_text(doc, "discord_id", user)
+  call: json_set_text(doc, "guild_id", guild)
+  call: json_set_text(doc, "expires_at", time_rfc3339(until, ""))
+  return: file_write(mclinks_code_path(code), json_write(doc, 1)) == 0
+
+# Codes that players confirmed in the game: [{discord_id, uuid, username, source}].
+# They stay confirmed until mclinks_done.
+fn mclinks_confirmed() -> ptr:
+  if: mclinks_kind == "mongodb"
+    return: mclinks_confirmed_mongo()
+  set out: json_array()
+  set files: file_list("data/mc_links/pending")
+  set i: 0
+  while: i < json_size(files)
+    set name: json_as_text(json_item(files, i))
+    if: ends_with(name, ".json")
+      call: mclinks_check_code(text_sub(name, 0, len(name) - 5), out)
+    set i: i + 1
+  return: out
+
+fn mclinks_done(item ptr) -> int:
+  if: mclinks_kind == "mongodb"
+    set filter: json_object()
+    call: json_set(filter, "_id", json_get(item, "source"))
+    return: mongo_delete(mclinks_db, "discord_link_confirmed", filter, 0)
+  return: mclinks_drop_code(json_string(item, "source"))
+
+# ---- files ----
+
+fn mclinks_path(user string) -> string:
+  return: "data/mc_links/" + user + ".json"
+
+fn mclinks_code_path(code string) -> string:
+  return: "data/mc_links/pending/" + code + ".json"
+
+# False when one of these members holds something other than text.
+fn mclinks_all_text(doc ptr, keys string) -> int:
+  set names: text_split(keys, " ")
+  set i: 0
+  while: i < json_size(names)
+    set kind: json_kind(json_get(doc, json_as_text(json_item(names, i))))
+    if: kind != "string" and kind != "null"
+      return: 0
+    set i: i + 1
+  return: 1
+
+fn mclinks_read(user string) -> ptr:
+  set link: json_parse(file_text(mclinks_path(user), 0))
+  if: json_kind(link) != "object" or not mclinks_all_text(link, "discord_id uuid username linked_at")
+    return: native_null()
+  return: link
+
+# Codes offered before a restart stay valid.
+fn mclinks_start_files() -> int:
+  set mclinks_kind: "file"
+  set mclinks_codes: json_retain(json_object())
+  call: file_mkdirs("data/mc_links/pending")
+  set files: file_list("data/mc_links/pending")
+  set i: 0
+  while: i < json_size(files)
+    set name: json_as_text(json_item(files, i))
+    if: ends_with(name, ".json")
+      call: mclinks_restore_code(text_sub(name, 0, len(name) - 5))
+    set i: i + 1
+  return: 0
+
+fn mclinks_restore_code(code string) -> int:
+  set doc: json_parse(file_text(mclinks_code_path(code), 0))
+  set until: time_parse(json_string(doc, "expires_at"))
+  if: json_string(doc, "discord_id") == "" or until <= 0.0
+    return: 0
+  return: mclinks_remember_code(code, json_string(doc, "discord_id"), until)
+
+fn mclinks_remember_code(code string, user string, until float) -> int:
+  set entry: json_object()
+  call: json_set_text(entry, "user", user)
+  call: json_set_float(entry, "until", until)
+  return: json_set(mclinks_codes, code, entry)
+
+# Forgets the user's older codes and everyone's expired ones.
+fn mclinks_forget_codes(user string) -> int:
+  set codes: json_keys(mclinks_codes)
+  set i: 0
+  while: i < json_size(codes)
+    set code: json_as_text(json_item(codes, i))
+    set entry: json_get(mclinks_codes, code)
+    if: json_string(entry, "user") == user or time_now() > json_decimal(entry, "until")
+      call: json_remove(mclinks_codes, code)
+    set i: i + 1
+  return: 0
+
+fn mclinks_drop_code(code string) -> int:
+  call: json_remove(mclinks_codes, code)
+  return: file_remove(mclinks_code_path(code))
+
+# Adds the code to out when it was confirmed in time; removes it when it expired.
+fn mclinks_check_code(code string, out ptr) -> int:
+  set doc: json_parse(file_text(mclinks_code_path(code), 0))
+  set entry: json_get(mclinks_codes, code)
+  set late: entry != native_null() and time_now() > json_decimal(entry, "until")
+  if: json_kind(json_get(doc, "confirmed")) != "bool" or not json_flag(doc, "confirmed") or not mclinks_all_text(doc, "uuid username")
+    if: late
+      call: mclinks_drop_code(code)
+    return: 0
+  if: late or entry == native_null()
+    return: mclinks_drop_code(code)
+  return: json_push(out, mclinks_confirmation(json_string(entry, "user"), doc, json_text(code)))
+
+fn mclinks_confirmation(user string, doc ptr, source ptr) -> ptr:
+  set item: json_object()
+  call: json_set_text(item, "discord_id", user)
+  call: json_set_text(item, "uuid", json_string(doc, "uuid"))
+  call: json_set_text(item, "username", json_string(doc, "username"))
+  call: json_set(item, "source", source)
+  return: item
+
+# ---- MongoDB ----
+
+fn mclinks_by(key string, value string) -> ptr:
+  set filter: json_object()
+  call: json_set_text(filter, key, value)
+  return: filter
+
+# Returns "" or an error text.
+fn mclinks_start_mongo(url string, database string) -> string:
+  if: url == "" or database == ""
+    return: "database.mongodb.uri and database.mongodb.database must be set in config.json to use link_backend=mongodb"
+  set mclinks_db: mongo_open(url, database, 10000, 5000)
+  if: mclinks_db == native_null()
+    return: mongo_error()
+  set mclinks_kind: "mongodb"
+  set unique: json_parse("{\"unique\":true}")
+  call: mongo_index(mclinks_db, "discord_link_pending", json_parse("{\"code\":1}"), unique)
+  call: mongo_index(mclinks_db, "discord_link_pending", json_parse("{\"expires_at\":1}"), json_parse("{\"expireAfterSeconds\":0}"))
+  call: mongo_index(mclinks_db, "discord_links", json_parse("{\"discord_id\":1}"), unique)
+  call: mongo_index(mclinks_db, "discord_links", json_parse("{\"uuid\":1}"), native_null())
+  return: ""
+
+fn mclinks_confirmed_mongo() -> ptr:
+  set found: mongo_find(mclinks_db, "discord_link_confirmed", native_null(), native_null())
+  if: found == native_null()
+    call: log_line("ERROR", "mc pop confirmed error: " + mongo_error())
+  set out: json_array()
+  set i: 0
+  while: i < json_size(found)
+    set doc: json_item(found, i)
+    if: mclinks_all_text(doc, "code discord_id uuid username")
+      call: json_push(out, mclinks_confirmation(json_string(doc, "discord_id"), doc, json_get(doc, "_id")))
+    set i: i + 1
+  return: out

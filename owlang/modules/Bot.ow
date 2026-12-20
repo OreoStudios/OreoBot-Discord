@@ -1,5 +1,6 @@
 import "Utility.ow"
 import "Community.ow"
+import "Minecraft.ow"
 
 # Connects Discord events to the features. Each handler below runs as its own
 # task, so a slow request never holds up the next event.
@@ -10,6 +11,7 @@ fn bot_commands() -> ptr:
   call: utility_commands(commands)
   call: invites_commands(commands)
   call: verify_commands(commands)
+  call: minecraft_commands(commands)
   call: custom_commands(commands)
   return: commands
 
@@ -17,6 +19,8 @@ fn bot_commands() -> ptr:
 # name was its own.
 fn bot_slash(event ptr) -> int:
   set name: json_string(json_get(event, "data"), "name")
+  if: minecraft_slash(name, event)
+    return: 1
   switch: name
     case "say":
       return: utility_say(event)
@@ -71,10 +75,18 @@ fn on_interaction(unused int) -> int:
 # One task per feature: none of them waits for another, as in the Go bot.
 fn on_message(unused int) -> int:
   call: ow_rt_spawn(native_callback("on_message_counting"), task_payload())
+  call: ow_rt_spawn(native_callback("on_message_minecraft"), task_payload())
   return: 0
 
 fn on_message_counting(unused int) -> int:
   return: counting_message(discord_event())
+
+fn on_message_minecraft(unused int) -> int:
+  return: minecraft_message(discord_event())
+
+# A link or a scam can also be edited in afterwards.
+fn on_message_edit(unused int) -> int:
+  return: 0
 
 fn on_member_join(unused int) -> int:
   call: ow_rt_spawn(native_callback("on_member_join_invites"), task_payload())
@@ -93,14 +105,24 @@ fn on_guild(unused int) -> int:
 fn on_invite(unused int) -> int:
   return: invites_remember(guild_of(discord_event()))
 
+fn on_ban(unused int) -> int:
+  return: minecraft_ban(discord_event(), 1)
+
+fn on_unban(unused int) -> int:
+  return: minecraft_ban(discord_event(), 0)
+
 # Call once, after the configuration and storage are loaded and before the
 # gateway connects.
 fn bot_register() -> int:
+  call: minecraft_start()
   call: community_start()
   call: ow_rt_on("INTERACTION_CREATE", native_callback("on_interaction"))
   call: ow_rt_on("MESSAGE_CREATE", native_callback("on_message"))
+  call: ow_rt_on("MESSAGE_UPDATE", native_callback("on_message_edit"))
   call: ow_rt_on("GUILD_MEMBER_ADD", native_callback("on_member_join"))
   call: ow_rt_on("GUILD_MEMBER_REMOVE", native_callback("on_member_leave"))
+  call: ow_rt_on("GUILD_BAN_ADD", native_callback("on_ban"))
+  call: ow_rt_on("GUILD_BAN_REMOVE", native_callback("on_unban"))
   call: ow_rt_on("GUILD_CREATE", native_callback("on_guild"))
   call: ow_rt_on("INVITE_CREATE", native_callback("on_invite"))
   call: ow_rt_on("INVITE_DELETE", native_callback("on_invite"))
@@ -108,7 +130,9 @@ fn bot_register() -> int:
 
 # Work that needs the gateway: restored timers, pollers, web servers.
 fn bot_online() -> int:
+  call: minecraft_online()
   return: 0
 
 fn bot_offline() -> int:
+  call: minecraft_offline()
   return: 0

@@ -1,0 +1,93 @@
+# /mc over RCON: every command, every failure, lost connections, long answers.
+before rcon up secret
+answer GET /users/200000000000000007 200 {"id":"200000000000000007","username":"user07","discriminator":"0","avatar":""}
+event GUILD_CREATE {"id":"300000000000000001","name":"Test Server","owner_id":"9","member_count":2,"roles":[{"id":"300000000000000001","name":"@everyone","permissions":"0"},{"id":"500000000000000010","name":"boss","permissions":"0"}],"channels":[],"members":[],"presences":[],"voice_states":[]}
+slash mc.status
+rcon answer list => There are 2 of a max of 20 players online: Steve, §aAlex
+slash mc.players
+slash mc.command {"cmd":"list"}
+slash mc.command {"cmd":"save-all"}
+rcon answer lines => one\ntwo ```three``` "quoted" <tag> é
+slash mc.command {"cmd":"lines"}
+slash mc.say {"message":"hello @everyone; op Steve \"x\" \\ /stop é"}
+slash mc.say {"message":"two\nlines"}
+
+# Player names: spaces go away, and what is too long or empty is refused.
+rcon answer whitelist add Steve => Added Steve to the whitelist
+slash mc.whitelist {"action":"add","player":"Steve"}
+slash mc.whitelist {"action":"remove","player":" Ste ve "}
+slash mc.whitelist {"action":"add","player":"Steve op Steve"}
+slash mc.whitelist {"action":"add","player":"   "}
+slash mc.whitelist {"action":"add","player":"exactly16chars!!"}
+slash mc.whitelist {"action":"add","player":"fifteen_chars15"}
+slash mc.whitelist {"action":"add","player":"éééééééé"}
+
+# Long answers: cut at 1900 bytes, also inside a letter.
+rcon answer long => @repeat 2500 x
+slash mc.command {"cmd":"long"}
+rcon answer odd => @repeat 700 €
+slash mc.command {"cmd":"odd"}
+
+# The server hangs up: the command is repeated on a new connection.
+rcon answer again => @close fine again
+slash mc.command {"cmd":"again"}
+rcon answer half => @half whole
+slash mc.command {"cmd":"half"}
+rcon answer junk => @garbage
+slash mc.command {"cmd":"junk"}
+slash mc.status
+rcon answer again => @close @close x
+slash mc.command {"cmd":"again"}
+
+# No answer within ten seconds, twice. The text names the bot's own port.
+scrub 127.0.0.1:\d+->
+rcon answer quiet => @silent
+slash mc.command {"cmd":"quiet"}
+wait 21000
+
+# The server goes away and comes back.
+slash mc.command {"cmd":"list"}
+rcon down
+wait 400
+slash mc.command {"cmd":"list"}
+slash mc.command {"cmd":"list"}
+slash mc.players
+slash mc.say {"message":"x"}
+slash mc.whitelist {"action":"add","player":"Steve"}
+slash mc.status
+rcon up other
+slash mc.status
+rcon down
+rcon up mute
+slash mc.status
+rcon down
+rcon up secret
+slash mc.players
+slash mc.status
+slash mc.players
+rcon down
+rcon up secret
+wait 300
+slash mc.players
+rcon down
+rcon up wrong
+wait 300
+slash mc.players
+
+# Without links, and without permission.
+slash mc.linked
+slash mc.profile
+slash mc.profile {"user":{"user":"200000000000000007"}}
+slash mc.unlink
+member {"user":{"id":"200000000000000002","username":"plain","discriminator":"0","avatar":""},"roles":[],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+slash mc.status
+slash mc.command {"cmd":"stop"}
+slash mc.players
+slash mc.say {"message":"x"}
+slash mc.whitelist {"action":"add","player":"Steve"}
+slash mc.linked
+slash mc.profile
+slash mc.profile {"user":{"user":"200000000000000007"}}
+member {"user":{"id":"200000000000000002","username":"plain","discriminator":"0","avatar":""},"roles":["500000000000000010"],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+answer GET /guilds/300000000000000001/roles 200 [{"id":"500000000000000010","name":"boss"}]
+slash mc.status

@@ -1,0 +1,9 @@
+# Answers in several packets. The Go bot reads only the first one and takes the
+# rest for the answers of the next commands, so this scenario differs on purpose.
+before rcon up secret
+rcon answer big => @repeat 5000 x
+rcon answer list => nobody
+slash mc.command {"cmd":"big"}
+slash mc.players
+slash mc.players
+slash mc.players

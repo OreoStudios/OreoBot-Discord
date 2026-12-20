@@ -1,0 +1,5 @@
+{
+  "discord": {"token": "test-token", "guild_id": "300000000000000001"},
+  "permissions": {"admin_roles": ["Boss"], "moderator_roles": [], "dj_roles": []},
+  "chat_bridge": {"enabled": true, "rabbitmq_uri": "amqp://guest:guest@127.0.0.1:5673", "channel_id": "400000000000000005", "mc_channel_id": "Global", "ban_sync": true, "mod_sync": true}
+}

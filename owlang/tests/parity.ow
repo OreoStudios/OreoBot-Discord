@@ -1,4 +1,5 @@
 import "@owcord/native/testing/MockDiscord.ow"
+import "MinecraftPeers.ow"
 
 # Compares two bots by what they send. See tests/README.md.
 #   parity record <script> <log>   plays a script against whichever bot connects
@@ -56,11 +57,45 @@ fn settle(quiet float) -> int:
     call: json_set(line, "route", json_get(hit, "route"))
     call: json_set(line, "body", json_get(hit, "body"))
     call: json_set(line, "reason", json_get(hit, "reason"))
+    if: not regex_test("^[A-Z]+ /", json_string(hit, "route"))
+      call: json_set_text(line, "sent_as", credentials(hit))
     if: json_has(hit, "multipart")
       call: json_set(line, "files", uploaded(json_string(hit, "multipart")))
     call: note(json_write(line, 0))
     set log_seen: log_seen + 1
   return: 0
+
+# How a request to another service identified itself. A JSON web token is shown
+# decoded: its nonce, times and signature differ on every request.
+fn credentials(hit ptr) -> string:
+  set shown: json_string(hit, "authorization")
+  set token: regex_find("^Bearer ([\\w-]+)\\.([\\w-]+)\\.[\\w-]+$", shown, 1)
+  if: json_size(token) > 0
+    set shown: "Bearer " + token_part(json_item(json_item(token, 0), 1)) + token_part(json_item(json_item(token, 0), 2))
+    set shown: regex_replace("\"nonce\":\"[0-9a-f]{16}\"", regex_replace("\"(exp|nbf)\":\\d{10}\\b", shown, "$1"), "nonce")
+  return: shown + " " + canonical(json_get(hit, "headers"), 0)
+
+fn token_part(part ptr) -> string:
+  return: canonical(json_parse(blob_as_text(blob_from_base64(json_as_text(part)))), 0)
+
+fn send_request(unused int) -> int:
+  set args: task_payload()
+  set url: rest(args)
+  set extra: json_parse(rest(url))
+  set reply: http_text(word(args), word(url), webhook_headers(extra), json_string(extra, "body"))
+  return: queue_push("replies", "{\"route\":\"reply " + http_status(reply) + "\",\"body\":" + json_write(json_text(http_body(reply)), 0) + "}")
+
+# Headers of a webhook signed with "stripe" or "coinbase" as the secret. "age"
+# is how many seconds ago a Stripe event was signed.
+fn webhook_headers(extra ptr) -> string:
+  set headers: json_string(extra, "headers")
+  set body: json_string(extra, "body")
+  if: json_has(extra, "coinbase")
+    return: "X-CC-Webhook-Signature: " + blob_hex(crypto_hmac("sha256", blob_text(json_string(extra, "coinbase")), blob_text(body))) + "\n" + headers
+  if: json_has(extra, "stripe")
+    set stamp: text_fixed(time_now() - json_decimal(extra, "age"), 0)
+    return: "Stripe-Signature: t=" + stamp + ",v1=" + blob_hex(crypto_hmac("sha256", blob_text(json_string(extra, "stripe")), blob_text(stamp + "." + body))) + "\n" + headers
+  return: headers
 
 # File names and contents of a multipart body.
 fn uploaded(raw string) -> ptr:
@@ -237,10 +272,18 @@ fn play(line string) -> int:
       call: mock_dispatch("MESSAGE_CREATE", json_write(event, 0))
     case "request":
       # request METHOD url {"headers": "A: b", "body": "..."}
-      set url: rest(args)
-      set extra: json_parse(rest(url))
-      set reply: http_text(word(args), word(url), json_string(extra, "headers"), json_string(extra, "body"))
-      call: note("{\"route\":\"reply " + http_status(reply) + "\",\"body\":" + json_write(json_text(http_body(reply)), 0) + "}")
+      set extra: json_parse(rest(rest(args)))
+      set times: json_number(extra, "times")
+      if: times < 1
+        set times: 1
+      set i: 0
+      while: i < times
+        call: ow_rt_spawn(native_callback("send_request"), args)
+        set i: i + 1
+      set i: 0
+      while: i < times
+        call: note(queue_pop("replies", 35000.0))
+        set i: i + 1
     case "commands":
       # compare the registered commands too
       call: note("COMMANDS")
@@ -264,7 +307,12 @@ fn play(line string) -> int:
     case "reconnect":
       call: mock_drop(4000)
       call: task_sleep(3000.0)
+    case "before":
+      # Already done before the bot connected.
+      return: 0
     default:
+      if: peer_play(verb, args)
+        return: 1
       call: log_line("ERROR", "unknown script line: " + line)
       call: process_exit(2)
   return: 1
@@ -298,22 +346,34 @@ fn record(script string, log string) -> int:
   set script_vars: json_retain(json_object())
   set mock_port: 8099
   set mock_interval: 41250
+  set mock_headers: "content-type,x-cc-api-key,x-cc-version,cb-version"
   set mock_guilds: "[{\"id\":\"" + script_guild + "\",\"unavailable\":true}]"
   call: mock_start()
   set lines: text_split(file_text(script, 0), "\n")
+  set i: 0
+  while: i < json_size(lines)
+    set line: text_trim(json_as_text(json_item(lines, i)), "")
+    if: word(line) == "before"
+      call: play(rest(line))
+    set i: i + 1
+  # Answers at the top are there before the bot connects.
+  set i: 0
+  while: i < json_size(lines) and regex_test("^(#|answer |once |\\s*$)", json_as_text(json_item(lines, i)))
+    if: regex_test("^(answer|once) ", json_as_text(json_item(lines, i)))
+      call: play(expand(text_trim(json_as_text(json_item(lines, i)), "")))
+    set i: i + 1
   set until: time_now() + 60.0
   while: mock_socket == native_null()
     if: time_now() > until
       call: log_line("ERROR", "no bot connected")
       return: 2
     call: task_sleep(20.0)
-  set i: 0
   while: i < json_size(lines)
     set written: text_trim(json_as_text(json_item(lines, i)), "")
     set line: expand(written)
     if: line != "" and text_find(line, "#", 0) != 0
       # Answers and variables set up the next step; everything else is a step.
-      if: regex_test("^(let|member|channel|answer|once|file|scrub|capture|commands)( |$)", line)
+      if: regex_test("^(let|member|channel|answer|once|file|scrub|capture|commands|before|rcon answer)( |$)", line)
         call: play(line)
       else:
         if: i > 0 and log_seen == 0
@@ -329,7 +389,11 @@ fn record(script string, log string) -> int:
 # ---- comparing ----
 
 # Same meaning, same text: sorted keys, no empty members, no clock values.
+# strict: 1 keeps empty members, 2 keeps them only at the top.
 fn canonical(value ptr, strict int) -> string:
+  set deeper: strict
+  if: strict == 2
+    set deeper: 0
   switch: json_kind(value)
     case "object":
       set keys: json_keys(value)
@@ -337,8 +401,11 @@ fn canonical(value ptr, strict int) -> string:
       set i: 0
       while: i < json_size(keys)
         set key: json_as_text(json_item(keys, i))
-        set inner: canonical(json_get(value, key), strict)
+        set inner: canonical(json_get(value, key), deeper)
         if: key == "type" and inner == "\"rich\""
+          set inner: ""
+        # discordgo also writes the address of an edited message into its body.
+        if: key == "Channel" or key == "ID"
           set inner: ""
         if: inner != "" and (strict or not regex_test("^(|null|false|0|\"\"|\\[\\]|\\{\\})$", inner))
           call: json_push_text(lines, json_write(json_text(key), 0) + ":" + inner)
@@ -421,7 +488,14 @@ fn steps(path string) -> ptr:
         set body: json_parse(json_string(hit, "body"))
         set shown: json_string(hit, "body")
         if: body != native_null()
-          set shown: canonical(body, text_find(route, "PATCH ", 0) == 0)
+          set strict: text_find(route, "PATCH ", 0) == 0
+          if: regex_test("^PATCH /.*/messages/", route)
+            # An edit replaces each part as a whole, so only an empty part means
+            # something. discordgo also sends its own ID and Channel fields.
+            set strict: 2
+            call: json_remove(body, "ID")
+            call: json_remove(body, "Channel")
+          set shown: canonical(body, strict)
         if: shown == "{}"
           set shown: ""
         if: regex_test("^PUT .*/commands$", route)
@@ -431,6 +505,8 @@ fn steps(path string) -> ptr:
         set entry: scrubbed(url_decode(route) + " " + shown)
         if: json_string(hit, "reason") != ""
           set entry: entry + " reason=" + url_decode(json_string(hit, "reason"))
+        if: json_string(hit, "sent_as") != ""
+          set entry: entry + " as=" + json_string(hit, "sent_as")
         if: json_size(json_get(hit, "files")) > 0
           set entry: entry + " files=" + scrub(json_write(json_get(hit, "files"), 0))
         call: json_push_text(sent, entry)
@@ -508,20 +584,28 @@ fn stored_files(path string) -> ptr:
     set i: i + 1
   return: out
 
+# Link codes are random, so a file named after one stands for any other.
+fn same_names(names ptr) -> string:
+  return: regex_replace("\"[A-Z2-9]{6}\\.json\"", json_write(names, 0), "\"<code>.json\"")
+
 fn compare_data(first string, second string) -> int:
   set names: stored_files(first)
   set others: stored_files(second)
-  if: json_write(names, 0) != json_write(others, 0)
+  set paired: same_names(names) == same_names(others)
+  if: not paired
     call: differ("files in " + first, json_write(names, 0), json_write(others, 0))
   set i: 0
   while: i < json_size(names)
     set name: json_as_text(json_item(names, i))
+    set other: name
+    if: paired
+      set other: json_as_text(json_item(others, i))
     if: text_find(name, "/", 0) > 0
-      call: compare_data(first + "/" + text_trim(name, "/"), second + "/" + text_trim(name, "/"))
+      call: compare_data(first + "/" + text_trim(name, "/"), second + "/" + text_trim(other, "/"))
     else:
       if: regex_test("\\.json$", name)
         set left: scrubbed(canonical(json_parse(file_text(first + "/" + name, 0)), 0))
-        set right: scrubbed(canonical(json_parse(file_text(second + "/" + name, 0)), 0))
+        set right: scrubbed(canonical(json_parse(file_text(second + "/" + other, 0)), 0))
         if: left != right
           call: differ(name, left, right)
       if: regex_test("\\.db$", name)

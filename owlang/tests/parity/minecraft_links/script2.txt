@@ -1,0 +1,8 @@
+# After a restart: links are still there.
+before rcon up secret
+slash mc.linked
+slash mc.profile
+slash mc.link
+slash mc.unlink
+slash mc.unlink
+slash mc.linked

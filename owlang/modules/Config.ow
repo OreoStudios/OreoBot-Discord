@@ -124,6 +124,16 @@ fn list_join(first ptr, second ptr) -> ptr:
 fn guild_path(id string) -> string:
   return: "data/guilds/" + id + ".json"
 
+# Never overwrite a file that could not be read: keep it under another name.
+fn set_aside(path string) -> int:
+  if: not file_exists(path)
+    return: 0
+  set aside: path + ".unreadable-" + time_format(time_now(), "%Y%m%d%H%M%S", "UTC")
+  while: file_exists(aside)
+    set aside: aside + "-"
+  call: file_rename(path, aside)
+  return: log_line("ERROR", path + " was not valid JSON, kept as " + aside)
+
 # The live state of a guild. Change it in place, then call guild_save. Code
 # between two waiting calls is atomic, so no lock is needed.
 fn guild_state(id string) -> ptr:
@@ -134,11 +144,7 @@ fn guild_state(id string) -> ptr:
     return: state
   set state: json_parse(file_text(guild_path(id), 0))
   if: json_kind(state) != "object"
-    if: file_exists(guild_path(id))
-      # Never overwrite a file that could not be read: keep it aside first.
-      set aside: guild_path(id) + ".unreadable-" + time_format(time_now(), "%Y%m%d%H%M%S", "UTC")
-      call: file_rename(guild_path(id), aside)
-      call: log_line("ERROR", "guild state was not valid JSON, kept as " + aside)
+    call: set_aside(guild_path(id))
     set state: json_object()
   if: json_string(state, "guild_id") == ""
     call: json_set_text(state, "guild_id", id)

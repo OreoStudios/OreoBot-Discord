@@ -1,0 +1,259 @@
+import "@owcord/native/testing/MockDiscord.ow"
+import "@owsystem/native-system/Amqp.ow"
+import "@owsystem/native-system/Mongo.ow"
+
+# The other side of the Minecraft features for parity scripts: an RCON server,
+# the chat exchange of RabbitMQ, MongoDB, and relays that can be cut. What a bot
+# sends is logged like its Discord requests. See README.md for the verbs.
+global peer_rcon ptr: native_null()
+global peer_rcon_password string: ""
+global peer_rcon_answers ptr: native_null()
+# Counts up with every "rcon down", so connections know that they are cut.
+global peer_rcon_round int: 0
+global peer_chat ptr: native_null()
+global peer_relays ptr: native_null()
+
+fn peer_log(route string, body string) -> int:
+  set entry: json_object()
+  call: json_set_text(entry, "route", route)
+  call: json_set_text(entry, "body", body)
+  return: json_push(mock_requests, entry)
+
+fn peer_word(line string) -> string:
+  return: json_as_text(json_item(text_split(line, " "), 0))
+
+fn peer_rest(line string) -> string:
+  set at: text_find(line, " ", 0)
+  if: at < 0
+    return: ""
+  return: text_sub(line, at + 1, -1)
+
+# Returns 1 when the verb was one of these.
+fn peer_play(verb string, args string) -> int:
+  switch: verb
+    case "rcon":
+      return: peer_rcon_verb(peer_word(args), peer_rest(args))
+    case "chat":
+      return: peer_chat_verb(peer_word(args), peer_rest(args))
+    case "relay":
+      return: peer_relay_verb(peer_word(args), peer_rest(args))
+    case "mongo":
+      return: peer_mongo_verb(peer_word(args), peer_rest(args))
+    default:
+      return: 0
+
+# ---- RCON ----
+
+fn peer_rcon_verb(what string, args string) -> int:
+  switch: what
+    case "up":
+      set peer_rcon_password: args
+      set peer_rcon: tcp_listen("127.0.0.1", 25599)
+      if: peer_rcon == native_null()
+        call: log_line("ERROR", "cannot listen on port 25599")
+      call: ow_rt_spawn(native_callback("peer_rcon_serve"), "")
+    case "down":
+      set peer_rcon_round: peer_rcon_round + 1
+      call: sock_close(peer_rcon)
+      set peer_rcon: native_null()
+    default:
+      # rcon answer <command> => <text>
+      if: peer_rcon_answers == native_null()
+        set peer_rcon_answers: json_retain(json_object())
+      set at: text_find(args, " => ", 0)
+      call: json_set_text(peer_rcon_answers, text_sub(args, 0, at), text_replace(text_sub(args, at + 4, -1), "\\n", "\n"))
+  return: 1
+
+fn peer_rcon_serve(unused int) -> int:
+  set round: peer_rcon_round
+  while: round == peer_rcon_round
+    set client: tcp_accept(peer_rcon, 1000.0)
+    if: client != native_null()
+      set peer_rcon_client: client
+      call: ow_rt_spawn(native_callback("peer_rcon_client_task"), "")
+      # The new task takes the socket before another client can arrive.
+      call: queue_pop("rcon-taken", 5000.0)
+  return: 0
+
+global peer_rcon_client ptr: native_null()
+
+fn peer_rcon_client_task(unused int) -> int:
+  set client: peer_rcon_client
+  set round: peer_rcon_round
+  call: queue_push("rcon-taken", "1")
+  set open: 1
+  while: open and round == peer_rcon_round
+    set head: sock_receive(client, 4, 1, 100.0)
+    if: head == native_null()
+      set open: contains_text(sock_error(), "timeout")
+    else:
+      set packet: sock_receive(client, blob_int(head, 0, 4, 0), 1, 2000.0)
+      set open: peer_rcon_packet(client, blob_int(packet, 0, 4, 0), blob_int(packet, 4, 4, 0), blob_as_text(blob_slice(packet, 8, blob_size(packet) - 10)))
+  return: sock_close(client)
+
+fn contains_text(text string, part string) -> int:
+  return: text_find(text, part, 0) >= 0
+
+fn peer_rcon_send(client ptr, id int, kind int, body ptr) -> int:
+  set packet: blob_new()
+  call: blob_append_int(packet, blob_size(body) + 10, 4, 0)
+  call: blob_append_int(packet, id, 4, 0)
+  call: blob_append_int(packet, kind, 4, 0)
+  call: blob_append(packet, body)
+  call: blob_append_int(packet, 0, 2, 0)
+  return: sock_send(client, packet)
+
+# Answers as a Minecraft server does; returns 0 to hang up.
+fn peer_rcon_packet(client ptr, id int, kind int, body string) -> int:
+  if: kind == 3
+    call: peer_log("RCON", "login " + body)
+    if: peer_rcon_password == "mute"
+      return: 0
+    if: body != peer_rcon_password
+      set id: -1
+    return: peer_rcon_send(client, id, 2, blob_new()) == 0
+  if: kind != 2
+    return: peer_rcon_send(client, id, 0, blob_text("Unknown request " + kind)) == 0
+  call: peer_log("RCON", body)
+  set answer: json_string(peer_rcon_answers, body)
+  switch: peer_word(answer)
+    case "@close":
+      # Only once: the bot connects again and repeats the command.
+      call: json_set_text(peer_rcon_answers, body, peer_rest(answer))
+      return: 0
+    case "@half":
+      call: json_set_text(peer_rcon_answers, body, peer_rest(answer))
+      call: sock_send(client, blob_text("ab"))
+      return: 0
+    case "@garbage":
+      set junk: blob_new()
+      call: blob_append_int(junk, 5, 4, 0)
+      return: sock_send(client, junk) == 0
+    case "@silent":
+      return: 1
+    case "@repeat":
+      # @repeat <count> <text>
+      set text: ""
+      set left: text_to_int(peer_word(peer_rest(answer)))
+      while: left > 0
+        set text: text + peer_rest(peer_rest(answer))
+        set left: left - 1
+      return: peer_rcon_long(client, id, blob_text(text + "."))
+    default:
+      return: peer_rcon_long(client, id, blob_text(answer))
+
+# Long answers go out in packets of 4096 bytes.
+fn peer_rcon_long(client ptr, id int, body ptr) -> int:
+  set at: 0
+  while: at == 0 or at < blob_size(body)
+    call: peer_rcon_send(client, id, 0, blob_slice(body, at, 4096))
+    set at: at + 4096
+  return: 1
+
+# ---- RabbitMQ ----
+
+fn peer_chat_verb(what string, args string) -> int:
+  switch: what
+    case "watch":
+      set peer_chat: amqp_connect("amqp://guest:guest@127.0.0.1:5672/", 5000)
+      if: peer_chat == native_null()
+        call: log_line("ERROR", "no RabbitMQ server: " + amqp_error(native_null()))
+        return: 1
+      call: amqp_exchange(peer_chat, "chat_sync", "fanout", "")
+      set queue: amqp_queue(peer_chat, "", "exclusive auto-delete")
+      call: amqp_bind(peer_chat, queue, "chat_sync", "")
+      call: amqp_consume(peer_chat, queue, 1, 0)
+      call: ow_rt_spawn(native_callback("peer_chat_task"), "")
+    default:
+      # chat send a;;{text};;b: texts in braces are sent as base64
+      set properties: json_parse("{\"app_id\":\"parity\"}")
+      call: amqp_publish(peer_chat, "chat_sync", "", properties, blob_text(peer_pack(args)))
+  return: 1
+
+fn peer_pack(text string) -> string:
+  set fields: text_split(text, ";;")
+  set out: json_array()
+  set i: 0
+  while: i < json_size(fields)
+    set field: json_as_text(json_item(fields, i))
+    if: text_sub(field, 0, 1) == "{"
+      set field: blob_base64(blob_text(text_replace(text_sub(field, 1, len(field) - 2), "\\n", "\n")), 0)
+    call: json_push_text(out, field)
+    set i: i + 1
+  return: text_join(out, ";;")
+
+fn peer_chat_task(unused int) -> int:
+  while: amqp_receive(peer_chat, 60000.0) >= 0
+    if: json_string(amqp_message(peer_chat), "app_id") != "parity" and amqp_text(peer_chat) != ""
+      call: peer_log("CHAT", json_string(amqp_message(peer_chat), "content_type") + " " + amqp_text(peer_chat))
+  return: 0
+
+# ---- relays ----
+
+# relay up <port> <target port>, relay down <port>
+fn peer_relay_verb(what string, args string) -> int:
+  if: peer_relays == native_null()
+    set peer_relays: json_retain(json_object())
+  if: what == "up"
+    call: json_set_int(peer_relays, peer_word(args), 1)
+    call: ow_rt_spawn(native_callback("peer_relay_task"), args)
+    return: 1
+  call: json_remove(peer_relays, args)
+  # Everyone looks at least this often.
+  call: task_sleep(300.0)
+  return: 1
+
+global peer_relay_client ptr: native_null()
+
+fn peer_relay_task(unused int) -> int:
+  set port: peer_word(task_payload())
+  set listener: tcp_listen("127.0.0.1", text_to_int(port))
+  if: listener == native_null()
+    return: log_line("ERROR", "cannot listen on port " + port)
+  while: json_has(peer_relays, port)
+    set client: tcp_accept(listener, 100.0)
+    if: client != native_null()
+      set peer_relay_client: client
+      call: ow_rt_spawn(native_callback("peer_relay_pair"), task_payload())
+      call: queue_pop("relay-taken", 5000.0)
+  return: sock_close(listener)
+
+fn peer_relay_pair(unused int) -> int:
+  set client: peer_relay_client
+  call: queue_push("relay-taken", "1")
+  set port: peer_word(task_payload())
+  set server: tcp_connect("127.0.0.1", text_to_int(peer_rest(task_payload())), 2000)
+  while: server != native_null() and json_has(peer_relays, port)
+    set mark: pool_mark()
+    set alive: peer_relay_step(client, server) and peer_relay_step(server, client)
+    call: pool_release(mark)
+    if: not alive
+      break
+  call: sock_close(server)
+  return: sock_close(client)
+
+fn peer_relay_step(from ptr, to ptr) -> int:
+  set data: sock_receive(from, 65536, 0, 2.0)
+  if: data == native_null()
+    return: contains_text(sock_error(), "timeout")
+  return: sock_send(to, data) == 0
+
+# ---- MongoDB ----
+
+# mongo insert <collection> {json}, mongo show <collection>, mongo drop
+fn peer_mongo_verb(what string, args string) -> int:
+  set db: mongo_open("mongodb://127.0.0.1:27017", "parity", 5000, 5000)
+  set failed: db == native_null()
+  switch: what
+    case "insert":
+      set failed: mongo_insert(db, peer_word(args), json_parse(peer_rest(args))) != 0
+    case "show":
+      call: peer_log("MONGO " + args, json_write(mongo_find(db, args, native_null(), json_parse("{\"projection\":{\"_id\":0}}")), 0))
+    case "indexes":
+      call: peer_log("MONGO INDEXES " + args, json_write(json_get(json_get(mongo_command(db, json_parse("{\"listIndexes\":\"" + args + "\"}")), "cursor"), "firstBatch"), 0))
+    default:
+      set failed: mongo_command(db, json_parse("{\"dropDatabase\":1}")) == native_null()
+  if: failed
+    call: log_line("ERROR", "mongo " + what + ": " + mongo_error())
+  call: mongo_close(db)
+  return: 1

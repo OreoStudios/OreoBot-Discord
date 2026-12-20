@@ -1,0 +1,16 @@
+# After a restart, and with the database away.
+before rcon up secret
+before relay up 27018 27017
+slash mc.linked
+slash mc.profile
+slash mc.unlink
+mongo show discord_links
+relay down 27018
+slash mc.link
+wait 12000
+slash mc.linked
+wait 12000
+relay up 27018 27017
+wait 2000
+slash mc.linked
+mongo drop

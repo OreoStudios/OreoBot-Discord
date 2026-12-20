@@ -6,8 +6,8 @@ dependencies:
   - name: owcord
     repository: github
     path: OW-Programing-Language/OWCord
-    version: 9a72d401d5d59066be1b7a5c4fb2c0419afc15f4
+    version: 52f09a4bf9434886e11cce9a8a60b8d149189625
   - name: owsystem
     repository: github
     path: OW-Programing-Language/ow-lang
-    version: 88ec149c14267e002b09ced7152e6991db108863
+    version: a62ba3c4232fdd438b81483567d7e3e8c7e9247b

@@ -1,0 +1,6 @@
+{
+  "discord": {"token": "test-token", "guild_id": "300000000000000001"},
+  "permissions": {"admin_roles": ["Boss"], "moderator_roles": [], "dj_roles": []},
+  "database": {"driver": "sqlite", "mongodb": {"uri": "mongodb://127.0.0.1:27018/?directConnection=true", "database": "parity"}},
+  "minecraft": {"enabled": true, "rcon_ip": "127.0.0.1", "rcon_port": 25599, "rcon_password": "secret", "link_backend": "mongodb"}
+}

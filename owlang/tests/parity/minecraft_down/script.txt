@@ -1,0 +1,11 @@
+# Nothing is reachable at the start: links fall back to files, the bridge stays off.
+scrub link [A-Z2-9]{6}
+slash mc.players
+slash mc.status
+slash mc.link
+channel 400000000000000005
+message 200000000000000001 nobody hears this
+event GUILD_BAN_ADD {"guild_id":"300000000000000001","user":{"id":"200000000000000001","username":"admin"}}
+rcon up secret
+slash mc.status
+slash mc.players

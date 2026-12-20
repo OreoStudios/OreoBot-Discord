@@ -122,6 +122,7 @@ fn now_local() -> string:
 fn now_utc() -> string:
   return: time_rfc3339(time_now(), "UTC")
 
+# text_size, not len: text_sub counts bytes.
 fn starts_with(text string, part string) -> int:
   return: text_sub(text, 0, text_size(part)) == part
 
@@ -139,7 +140,7 @@ fn match_group(pattern string, text string, group int) -> string:
 
 fn find_urls(text string) -> ptr:
   set out: json_array()
-  set hits: regex_find("(?i)\\b((?:https?://)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,24})(?::\\d{1,5})?(?:/[^\\s]*)?", text, 0)
+  set hits: regex_find("(?i)\\b((?:https?://)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,24})(?::\\d{1,5})?(?:/[^ \\t\\n\\f\\r]*)?", text, 0)
   set i: 0
   while: i < json_size(hits)
     call: json_push(out, json_item(json_item(hits, i), 0))
@@ -148,7 +149,7 @@ fn find_urls(text string) -> ptr:
 
 # The first Discord invite in a text, "" when there is none.
 fn find_invite(text string) -> string:
-  return: match_group("(?i)(?:discord\\.gg|discord(?:app)?\\.com/invite)/\\S+", text, 0)
+  return: match_group("(?i)(?:discord\\.gg|discord(?:app)?\\.com/invite)/[^ \\t\\n\\f\\r]+", text, 0)
 
 # Lowercase host of a link or bare domain, without "www.".
 fn link_host(raw string) -> string:
@@ -156,11 +157,11 @@ fn link_host(raw string) -> string:
   set at: text_find(host, "://", 0)
   if: at >= 0
     set host: text_sub(host, at + 3, -1)
-  set host: regex_replace("[/?#].*$", host, "")
+  set host: regex_replace("(?s)[/?#].*$", host, "")
   set at: text_find(host, "@", 0)
   if: at >= 0
     set host: text_sub(host, at + 1, -1)
-  set host: regex_replace(":.*$", host, "")
+  set host: regex_replace("(?s):.*$", host, "")
   if: starts_with(host, "www.")
     set host: text_sub(host, 4, -1)
   return: text_trim(host, ".")
@@ -185,3 +186,9 @@ fn archive_attachments(message ptr) -> ptr:
 
 fn attachment_name(name string) -> string:
   return: first_text(regex_replace("^.*[/\\\\]", text_trim(name, ""), ""), "attachment")
+
+# Text that fits an embed field (1024): cut like the Go bot does.
+fn embed_clip(text string) -> string:
+  if: text_size(text) <= 1024
+    return: text
+  return: blob_as_text(blob_text(text_sub(text, 0, 1021))) + "..."

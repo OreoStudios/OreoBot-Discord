@@ -4,7 +4,9 @@ git
 libclang-rt-dev
 libcurl4-openssl-dev
 libjson-c-dev
+libmongoc-dev
 libpcre2-dev
+librabbitmq-dev
 libsqlite3-dev
 libssl-dev
 libyaml-dev
