@@ -1,0 +1,65 @@
+{
+  "discord": {
+    "token": "test-token",
+    "guild_id": "300000000000000001"
+  },
+  "database": {
+    "driver": "sqlite"
+  },
+  "payment": {
+    "paypal": {
+      "enabled": true,
+      "use_sandbox": false,
+      "client_id": "test-client",
+      "client_secret": "test-secret",
+      "merchant_name": "Shop <& Co>",
+      "merchant_email": "shop@example.com",
+      "enable_partial_payments": false,
+      "minimum_due_percentage": 33.5,
+      "handling_fee": 0,
+      "currency": "EUR",
+      "payment_notifications": {
+        "type": "polling"
+      }
+    },
+    "stripe": {
+      "enabled": true,
+      "secret_key": "sk_test_parity",
+      "handling_fee": 0.029,
+      "currency": "usd",
+      "button_label": "Card",
+      "payment_notifications": {
+        "type": "polling"
+      }
+    },
+    "coinbase": {
+      "enabled": true,
+      "name": "",
+      "cdp_key_name": "organizations/test/apiKeys/test",
+      "cdp_private_key": "nWGxne/9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A=",
+      "assets": [
+        {
+          "asset": " btc "
+        },
+        {
+          "asset": "USDC",
+          "network": "base"
+        },
+        {
+          "asset": ""
+        },
+        {
+          "asset": "ETH"
+        },
+        {
+          "asset": "DOGE"
+        },
+        {
+          "asset": "SOL"
+        }
+      ],
+      "handling_fee": 0.1,
+      "currency": "usd"
+    }
+  }
+}

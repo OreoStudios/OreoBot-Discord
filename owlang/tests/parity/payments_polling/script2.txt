@@ -1,0 +1,13 @@
+answer GET /users/200000000000000007 200 {"id":"200000000000000007","username":"client","discriminator":"0","avatar":""}
+answer GET /users/200000000000000008 200 {"id":"200000000000000008","username":"other","discriminator":"0","avatar":""}
+answer POST api-m.paypal.com/v1/oauth2/token 200 {"access_token":"A1","expires_in":3600}
+answer POST api-m.paypal.com/v2/invoicing/invoices 201 {"rel":"self","href":"https://api-m.paypal.com/v2/invoicing/invoices/INV2-AAAA/","method":"GET"}
+answer POST api-m.paypal.com/v2/invoicing/invoices/INV2-AAAA/send 200 {"links":[{"rel":"self","href":"x"},{"rel":"payer-view","href":"https://www.paypal.com/invoice/p/#AAAA"}]}
+answer POST api.stripe.com/v1/checkout/sessions 200 {"id":"cs_test_1","url":"https://checkout.stripe.com/c/pay/cs_test_1"}
+answer GET api.coinbase.com/v2/accounts/acc/addresses/under/transactions 200 {"data":[{"status":"completed","amount":{"amount":"0.5"}},{"status":"completed","amount":{"amount":"0.5"}}]}
+# After a restart only the open invoices are asked about.
+slash invoice.list
+wait 62000
+slash invoice.list
+slash invoice.cancel {"client":{"user":"200000000000000007"},"number":10}
+slash invoice.cancel {"client":{"user":"200000000000000007"},"number":3}

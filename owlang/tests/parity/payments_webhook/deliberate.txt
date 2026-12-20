@@ -1,0 +1,6 @@
+DIFFERENT at: request POST http://127.0.0.1:8471/ipn/paypal {"body":"{\"event_type\":\"INVOICING.INVOICE.PAID\",\"resource\":{\"id\":\"INV2-P1\"}}"}
+  first : 
+  second: GET api-m.sandbox.paypal.com/v2/invoicing/invoices/INV2-P1  as=Bearer A1 {"content-type":"application/json"}
+DIFFERENT at: request POST http://127.0.0.1:8471/ipn/paypal {"body":"{\"event_type\":\"INVOICING.INVOICE.PAID\",\"resource\":{\"id\":\"INV2-P1\"}}"}
+  first : 
+  second: POST api-m.sandbox.paypal.com/v1/oauth2/token grant_type=client_credentials as=Basic dGVzdC1jbGllbnQ6dGVzdC1zZWNyZXQ= {"content-type":"application/x-www-form-urlencoded"}

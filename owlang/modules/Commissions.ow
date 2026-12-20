@@ -1,0 +1,277 @@
+import "CommissionChannel.ow"
+import "CommissionQuotes.ow"
+import "CommissionMessages.ow"
+
+# /commission, its panel, and which function answers which button.
+
+fn commissions_commands(commands ptr) -> int:
+  set top: discord_command(commands, "commission", "Commissions system management", "8")
+  set sub: discord_option(top, 1, "setup", "Configure the commissions system", 0)
+  call: discord_option(sub, 7, "channel", "Channel for the commissions panel", 1)
+  call: discord_option(sub, 3, "paypal-email", "PayPal email address for invoices", 1)
+  call: discord_option(sub, 3, "paypal-me", "PayPal.me username (without paypal.me/)", 0)
+  set category: discord_option(sub, 7, "category", "Discord CATEGORY for commission channels (must be a category, not a text channel)", 0)
+  call: json_set(category, "channel_types", json_parse("[4]"))
+  call: discord_option(sub, 7, "log-channel", "Channel for commission logs", 0)
+  call: discord_option(sub, 3, "staff-roles", "Staff role IDs, comma-separated", 0)
+  call: discord_option(top, 1, "toggle", "Enable or disable the commissions system", 0)
+  set sub: discord_option(top, 1, "addservice", "Add a commission service type", 0)
+  call: discord_option(sub, 3, "id", "Short identifier (e.g. plugin)", 1)
+  call: discord_option(sub, 3, "name", "Display name (e.g. Plugin Development)", 1)
+  call: discord_option(sub, 3, "emoji", "Emoji (e.g. 🔌)", 1)
+  call: discord_option(sub, 3, "description", "Short description", 1)
+  call: discord_option(sub, 3, "starting-price", "Starting price info (e.g. Starting at $20)", 0)
+  set sub: discord_option(top, 1, "removeservice", "Remove a commission service type", 0)
+  call: discord_option(sub, 3, "id", "Service ID to remove", 1)
+  call: discord_option(top, 1, "panel", "Send or refresh the commissions panel", 0)
+  call: discord_option(top, 1, "list", "List all open commissions", 0)
+  call: discord_option(top, 1, "config", "Show the current commissions configuration", 0)
+  set sub: discord_option(top, 1, "setcategory", "Set the commission category by pasting its ID (right-click category → Copy ID)", 0)
+  call: discord_option(sub, 3, "id", "Category snowflake ID", 1)
+  set sub: discord_option(top, 1, "setlogchannel", "Set the commission log channel by pasting its ID", 0)
+  call: discord_option(sub, 3, "id", "Log channel snowflake ID", 1)
+  return: invoice_commands(commands)
+
+fn commissions_slash(name string, event ptr) -> int:
+  if: name != "commission"
+    return: invoice_slash(name, event)
+  switch: discord_subcommand(event)
+    case "setup":
+      call: commission_setup(event)
+    case "toggle":
+      call: commission_toggle(event)
+    case "addservice":
+      call: commission_add_service(event)
+    case "removeservice":
+      call: commission_remove_service(event)
+    case "panel":
+      call: commission_panel(event)
+    case "list":
+      call: commission_list(event)
+    case "config":
+      call: commission_config(event)
+    case "setcategory":
+      call: commission_set_category(event)
+    case "setlogchannel":
+      call: commission_set_log_channel(event)
+    default:
+      return: 1
+  return: 1
+
+fn commissions_typing(name string, event ptr) -> int:
+  return: invoice_typing(name, event)
+
+# Buttons that carry data are "<action>:<data>".
+fn commissions_component(id string, event ptr) -> int:
+  if: invoice_component(id, event)
+    return: 1
+  set at: text_find(id, ":", 0)
+  set action: id
+  set data: ""
+  if: at >= 0
+    set action: text_sub(id, 0, at + 1)
+    set data: text_sub(id, at + 1, -1)
+  switch: action
+    case "commission_panel_lang:":
+      call: commission_panel_language(event, data)
+    case "commission_ticket_lang:":
+      call: commission_ticket_language(event, data)
+    case "commission_quote_btn:":
+      call: commission_quote_button(event, data)
+    case "commission_quote_accept:":
+      call: commission_quote_accept(event, data)
+    case "commission_quote_decline:":
+      call: commission_quote_decline(event, data)
+    case "commission_order":
+      call: commission_order(event)
+    case "commission_service_select":
+      call: commission_service_select(event)
+    case "commission_close_btn":
+      call: commission_close_button(event)
+    case "commission_close_confirm":
+      call: commission_close_confirm(event)
+    case "commission_close_cancel":
+      call: ticket_update_text(event, "Cancelled. Commission is still open.")
+    default:
+      return: 0
+  return: 1
+
+fn commissions_modal(id string, event ptr) -> int:
+  set at: text_find(id, ":", 0)
+  if: at < 0
+    return: invoice_modal(id, event)
+  set data: text_sub(id, at + 1, -1)
+  switch: text_sub(id, 0, at + 1)
+    case "commission_form:":
+      call: commission_form_submit(event, data)
+    case "commission_quote_modal:":
+      call: commission_quote_submit(event, data)
+    case "commission_quote_decline_modal:":
+      call: commission_quote_decline_submit(event, data)
+    default:
+      return: invoice_modal(id, event)
+  return: 1
+
+# ---- /commission settings ----
+
+fn commission_setup(event ptr) -> int:
+  set state: commission_state(guild_of(event))
+  call: ticket_store_option(state, "panel_channel_override", event, "channel")
+  call: ticket_store_option(state, "paypal_email", event, "paypal-email")
+  call: ticket_store_option(state, "paypal_me_user", event, "paypal-me")
+  if: starts_with(json_string(state, "paypal_me_user"), "paypal.me/") and discord_has_option(event, "paypal-me")
+    call: json_set_text(state, "paypal_me_user", text_sub(json_string(state, "paypal_me_user"), 10, -1))
+  call: ticket_store_option(state, "discord_category_override", event, "category")
+  call: ticket_store_option(state, "log_channel_override", event, "log-channel")
+  call: ticket_store_option(state, "staff_roles_override", event, "staff-roles")
+  call: json_set_bool(state, "enabled", 1)
+  call: guild_save(guild_of(event))
+  return: respond(event, "✅ Commissions system configured and **enabled**. Use `/commission addservice` to add service types, then `/commission panel` to post the panel.", 1)
+
+fn commission_toggle(event ptr) -> int:
+  set state: commission_state(guild_of(event))
+  set enabled: not json_flag(state, "enabled")
+  call: json_set_bool(state, "enabled", enabled)
+  call: guild_save(guild_of(event))
+  if: enabled
+    return: respond(event, "✅ Commissions are now **open**. The panel button will allow new orders.", 1)
+  return: respond(event, "🔒 Commissions are now **closed**. The panel button will reject new orders.", 1)
+
+fn commission_add_service(event ptr) -> int:
+  set services: json_get(commission_state(guild_of(event)), "services")
+  set service: ticket_entry(event)
+  if: discord_option_text(event, "starting-price", "") != ""
+    call: json_set_text(service, "starting_price", discord_option_text(event, "starting-price", ""))
+  set verb: "added"
+  set i: 0
+  while: i < json_size(services)
+    if: json_string(json_item(services, i), "id") == json_string(service, "id")
+      call: json_put(services, i, service)
+      set verb: "updated"
+      break
+    set i: i + 1
+  if: verb == "added"
+    call: json_push(services, service)
+  call: guild_save(guild_of(event))
+  return: respond(event, "✅ Service " + json_string(service, "emoji") + " **" + json_string(service, "name") + "** " + verb + ".", 1)
+
+fn commission_remove_service(event ptr) -> int:
+  set id: discord_option_text(event, "id", "")
+  set found: ticket_remove_by_id(json_get(commission_state(guild_of(event)), "services"), id)
+  call: guild_save(guild_of(event))
+  if: not found
+    return: respond(event, "❌ No runtime service with ID `" + id + "` found. Config-file services cannot be removed at runtime.", 1)
+  return: respond(event, "🗑️ Service `" + id + "` removed.", 1)
+
+fn commission_set_category(event ptr) -> int:
+  set id: text_trim(discord_option_text(event, "id", ""), "")
+  if: not is_snowflake(id)
+    return: respond(event, "❌ That doesn't look like a valid Discord snowflake ID. Right-click the category and choose **Copy ID** (Developer Mode must be on).", 1)
+  call: json_set_text(commission_state(guild_of(event)), "discord_category_override", id)
+  call: guild_save(guild_of(event))
+  return: respond(event, "✅ Commission category set to `" + id + "`. New commission channels will be created inside that category.", 1)
+
+fn commission_set_log_channel(event ptr) -> int:
+  set id: text_trim(discord_option_text(event, "id", ""), "")
+  if: not is_snowflake(id)
+    return: respond(event, "❌ That doesn't look like a valid Discord snowflake ID. Right-click the channel and choose **Copy ID**.", 1)
+  call: json_set_text(commission_state(guild_of(event)), "log_channel_override", id)
+  call: guild_save(guild_of(event))
+  return: respond(event, "✅ Commission log channel set to <#" + id + ">.", 1)
+
+fn commission_list(event ptr) -> int:
+  set open: commission_open_list(guild_of(event))
+  set ids: json_keys(open)
+  if: json_size(ids) == 0
+    return: respond(event, "📭 No open commissions.", 1)
+  set text: "**Open Commissions** (" + json_size(ids) + "):\n"
+  set i: 0
+  while: i < json_size(ids)
+    set ticket: json_get(open, json_as_text(json_item(ids, i)))
+    set text: text + "• <#" + json_string(ticket, "channel_id") + "> — #" + json_number(ticket, "number") + " by " + mention(json_string(ticket, "user_id")) + " [" + json_string(ticket, "service_name") + "]\n"
+    set i: i + 1
+  return: respond(event, text, 1)
+
+fn commission_config(event ptr) -> int:
+  set guild: guild_of(event)
+  set state: commission_state(guild)
+  set text: "**Commissions System Configuration**\n\n"
+  set text: text + ticket_setting_line("Enabled", ticket_true_false(json_flag(state, "enabled")))
+  set text: text + ticket_setting_line("Panel Channel", json_string(state, "panel_channel_override"))
+  set text: text + ticket_setting_line("Log Channel", json_string(state, "log_channel_override"))
+  set text: text + ticket_setting_line("Staff Roles", json_string(state, "staff_roles_override"))
+  set text: text + ticket_setting_line("Discord Category", json_string(state, "discord_category_override"))
+  set text: text + ticket_setting_line("PayPal Email", json_string(state, "paypal_email"))
+  set text: text + ticket_setting_line("PayPal.me User", json_string(state, "paypal_me_user"))
+  set text: text + ticket_setting_line("Open Commissions", str(json_size(json_get(state, "open_commissions"))))
+  set text: text + ticket_setting_line("Total Invoices", str(json_size(json_get(state, "invoices"))))
+  set text: text + "\n__Services:__\n"
+  set services: commission_services(guild)
+  if: json_size(services) == 0
+    set text: text + "*No services configured.*\n"
+  set i: 0
+  while: i < json_size(services)
+    set service: json_item(services, i)
+    set text: text + "• " + json_string(service, "emoji") + " **" + json_string(service, "name") + "** (`" + json_string(service, "id") + "`)"
+    if: json_string(service, "starting_price") != ""
+      set text: text + " — " + json_string(service, "starting_price")
+    set text: text + "\n"
+    set i: i + 1
+  return: respond(event, text, 1)
+
+# ---- panel ----
+
+fn commission_panel(event ptr) -> int:
+  set guild: guild_of(event)
+  set channel: commission_panel_channel(guild)
+  if: channel == ""
+    return: respond(event, "❌ No panel channel configured. Run `/commission setup` first.", 1)
+  set old: json_string(commission_state(guild), "panel_message_id")
+  set sent: discord_send_message(channel, commission_panel_message(guild, lang_active))
+  if: not discord_ok(sent)
+    return: respond(event, "❌ Failed to send panel: " + discord_error(sent), 1)
+  call: json_set_text(commission_state(guild), "panel_message_id", json_string(discord_data(sent), "id"))
+  call: guild_save(guild)
+  if: old != ""
+    call: discord_delete_message(channel, old)
+  return: respond(event, "✅ Commissions panel posted.", 1)
+
+# Shows the panel in another language to whoever clicked.
+fn commission_panel_language(event ptr, code string) -> int:
+  return: discord_ok(discord_respond(event, 4, discord_private(commission_panel_message(guild_of(event), code), 1)))
+
+fn commission_panel_message(guild string, code string) -> ptr:
+  set enabled: json_flag(commission_state(guild), "enabled")
+  set embed: discord_embed(tr_in(code, "commission_panel_title"), commission_panel_text(guild, code, enabled), 5793266)
+  set footer: payment_footer(guild)
+  if: footer != ""
+    call: discord_embed_footer(embed, footer)
+  set message: json_object()
+  call: discord_add_embed(message, embed)
+  if: enabled
+    call: discord_button(discord_row(message), 3, tr_in(code, "commission_order_button"), "commission_order", "📋")
+  else:
+    call: discord_button(discord_row(message), 4, tr_in(code, "commission_closed_button"), "commission_order", "📋")
+  call: commission_language_row(message, "commission_panel_lang:")
+  return: message
+
+fn commission_panel_text(guild string, code string, enabled int) -> string:
+  set status: "commission_status_closed"
+  if: enabled
+    set status: "commission_status_open"
+  set text: tr_in(code, status) + "\n\n"
+  set services: commission_services(guild)
+  if: json_size(services) == 0
+    set text: text + tr_in(code, "commission_no_services") + "\n"
+  else:
+    set text: text + tr_in(code, "commission_available_services") + "\n━━━━━━━━━━━━━━━━━━━━━━\n\n"
+    set i: 0
+    while: i < json_size(services)
+      set service: json_item(services, i)
+      set text: text + commission_resolve_emoji(guild, json_string(service, "emoji")) + " **" + json_string(service, "name") + "**\n┃ " + json_string(service, "description") + "\n"
+      if: json_string(service, "starting_price") != ""
+        set text: text + "┃ 💰 " + json_string(service, "starting_price") + "\n"
+      set text: text + "\n"
+      set i: i + 1
+    set text: text + "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+  return: text + tr_in(code, "commission_panel_footer_1") + "\n" + tr_in(code, "commission_panel_footer_2")

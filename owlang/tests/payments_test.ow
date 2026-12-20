@@ -1,0 +1,124 @@
+import "../modules/Invoices.ow"
+
+# Checks of the payment code that a parity run cannot see: key handling, the
+# signature of the CDP token, replay limits and number formats.
+global failures int: 0
+
+fn same(actual string, expected string, what string) -> int:
+  if: actual != expected
+    print: "FAIL " + what + ": got [" + actual + "], expected [" + expected + "]"
+    set failures: failures + 1
+  return: 0
+
+fn setting(path string, value string) -> int:
+  return: cfg_set(path, json_text(value))
+
+# Signs as Stripe does, age seconds ago.
+fn stripe_header(body string, secret string, age float) -> string:
+  set stamp: text_fixed(time_now() - age, 0)
+  return: "t=" + stamp + ",v1=" + blob_hex(crypto_hmac("sha256", blob_text(secret), blob_text(stamp + "." + body)))
+
+fn test_stripe() -> int:
+  set body: blob_text("{\"a\":1}")
+  set good: stripe_header("{\"a\":1}", "secret", 0.0)
+  call: same("" + stripe_signed(body, good, "secret"), "1", "signed")
+  call: same("" + stripe_signed(body, good, "other"), "0", "other secret")
+  call: same("" + stripe_signed(blob_text("{\"a\":2}"), good, "secret"), "0", "changed body")
+  call: same("" + stripe_signed(body, "", "secret"), "0", "no header")
+  call: same("" + stripe_signed(body, "t=" + text_fixed(time_now(), 0), "secret"), "0", "no signature")
+  call: same("" + stripe_signed(body, regex_replace("^t=\\d+,", good, ""), "secret"), "0", "no time")
+  call: same("" + stripe_signed(body, stripe_header("{\"a\":1}", "secret", 290.0), "secret"), "1", "slow delivery")
+  call: same("" + stripe_signed(body, stripe_header("{\"a\":1}", "secret", 310.0), "secret"), "0", "replay")
+  call: same("" + stripe_signed(body, stripe_header("{\"a\":1}", "secret", -310.0), "secret"), "0", "from the future")
+  call: same("" + stripe_signed(body, good + ",v1=00,v0=11", "secret"), "1", "two secrets, first matches")
+  call: same("" + stripe_signed(body, text_replace(good, ",v1=", ",v1=00,v1="), "secret"), "1", "two secrets, second matches")
+  return: 0
+
+fn test_coinbase() -> int:
+  set sum: blob_hex(crypto_hmac("sha256", blob_text("shared"), blob_text("body")))
+  call: same("" + coinbase_signed(blob_text("body"), sum, "shared"), "1", "coinbase signed")
+  call: same("" + coinbase_signed(blob_text("body!"), sum, "shared"), "0", "coinbase changed")
+  call: same("" + coinbase_signed(blob_text("body"), "", "shared"), "0", "coinbase unsigned")
+  return: 0
+
+# The key pair of RFC 8032, test 1.
+fn test_cdp_token() -> int:
+  set seed: "nWGxne/9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A="
+  set public: blob_from_base64("11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=")
+  call: setting("payment.coinbase.cdp_key_name", " organizations/org-123/apiKeys/key-456 ")
+  call: setting("payment.coinbase.cdp_private_key", "a*b")
+  call: same(cdp_start(), "coinbase cdp: decode private key: illegal base64 data", "bad base64")
+  call: setting("payment.coinbase.cdp_private_key", "AAAA")
+  call: same(cdp_start(), "coinbase cdp: unexpected Ed25519 key length 3 (want 32 or 64)", "short key")
+  call: same("" + cdp_ready(), "0", "no key, no address flow")
+  set both: blob_from_base64(seed)
+  call: blob_append(both, public)
+  call: setting("payment.coinbase.cdp_private_key", blob_base64(both, 0) + "\n")
+  call: same(cdp_start(), "", "seed with public key")
+  set parts: text_split(cdp_token("GET", "/v2/accounts"), ".")
+  call: same("" + json_size(parts), "3", "token parts")
+  set header: json_parse(blob_as_text(blob_from_base64(json_as_text(json_item(parts, 0)))))
+  set claims: json_parse(blob_as_text(blob_from_base64(json_as_text(json_item(parts, 1)))))
+  call: same(json_string(header, "alg") + json_string(header, "typ") + json_string(header, "kid"), "EdDSAJWTorganizations/org-123/apiKeys/key-456", "token header")
+  call: same("" + regex_test("^[0-9a-f]{16}$", json_string(header, "nonce")), "1", "token nonce")
+  call: same(json_string(claims, "iss") + " " + json_string(claims, "sub") + " " + json_write(json_get(claims, "aud"), 0), "cdp organizations/org-123/apiKeys/key-456 [\"cdp_service\"]", "token claims")
+  call: same(json_string(claims, "uri"), "GET api.coinbase.com/v2/accounts", "token uri")
+  call: same(text_fixed(json_decimal(claims, "exp") - json_decimal(claims, "nbf"), 3), "120.000", "token life")
+  set signed: json_as_text(json_item(parts, 0)) + "." + json_as_text(json_item(parts, 1))
+  set signature: blob_from_base64(json_as_text(json_item(parts, 2)))
+  call: same("" + crypto_ed25519_verify(public, blob_text(signed), signature), "1", "token signature")
+  call: same("" + crypto_ed25519_verify(public, blob_text(signed + "x"), signature), "0", "changed token")
+  return: 0
+
+fn test_numbers() -> int:
+  call: same(crypto_amount("BTC", 0.00042), "0.00042", "btc")
+  call: same(crypto_amount("eth", 0.5), "0.50", "eth")
+  call: same(crypto_amount("ETH", 3.0), "3.00", "whole eth")
+  call: same(crypto_amount("BTC", 0.000000001), "0.00", "dust")
+  call: same(crypto_amount("USDC", 49.999), "50.00", "usdc rounds")
+  call: same(crypto_amount("usdc", 12.5), "12.50", "usdc")
+  call: same(gateway_whole(19.99 * 100.0) + " " + gateway_whole(0.29 * 100.0) + " " + gateway_whole(50.0 * 100.0), "1998 28 5000", "cents are cut as in Go")
+  call: same(gateway_whole(3000000000.75) + " " + gateway_whole(-0.5), "3000000000 0", "beyond 32 bits")
+  call: same(invoice_tag(7) + " " + invoice_tag(12345), "INV-0007 INV-12345", "tags")
+  return: 0
+
+# Two tasks settle the same invoice: one wins. A full disk settles nothing.
+fn test_settle() -> int:
+  call: file_mkdirs("data/guilds")
+  call: json_push(payment_invoices("1"), json_parse("{\"number\":1,\"paid\":false,\"stripe_session_id\":\"cs\"}"))
+  call: json_push(payment_invoices("1"), json_parse("{\"number\":2,\"paid\":false}"))
+  call: same("" + (payment_find("stripe", "cs") != native_null()) + (payment_find("stripe", "") != native_null()) + (payment_find("paypal", "") != native_null()), "100", "an empty id matches nothing")
+  call: same("" + payment_settle("1", 1, "A") + payment_settle("1", 1, "B") + payment_settle("1", 9, "A"), "100", "settled once")
+  call: same("" + json_size(payments_unannounced()) + json_string(payment_invoice("1", 1), "announce_via"), "1A", "still to announce")
+  call: file_remove("data/guilds/1.json")
+  call: file_mkdirs("data/guilds/1.json/x")
+  call: same("" + payment_settle("1", 2, "A") + json_flag(payment_invoice("1", 2), "paid"), "-10", "unsaved is unpaid")
+  return: 0
+
+# The line under the commissions panel.
+fn test_footer() -> int:
+  set config: json_retain(json_object())
+  call: same(payment_footer("2"), "", "no way to pay")
+  call: setting("commissions.paypal_email", "pay@example.com")
+  call: same(payment_footer("2"), "Payments via PayPal • pay@example.com", "address only")
+  call: json_set_text(commission_state("2"), "paypal_email", "guild@example.com")
+  call: same(payment_footer("2"), "Payments via PayPal • guild@example.com", "address of the guild")
+  call: json_release(config)
+  set config: json_retain(json_parse("{\"payment\":{\"paypal\":{\"enabled\":true,\"client_id\":\"a\"},\"stripe\":{\"enabled\":false,\"secret_key\":\"c\"},\"coinbase\":{\"enabled\":true,\"cdp_key_name\":\"n\",\"cdp_private_key\":\"k\",\"name\":\"Crypto\"}}}"))
+  call: same(payment_footer("2"), "Payments accepted via: PayPal • Crypto", "gateways")
+  return: 0
+
+main:
+  call: runtime_start()
+  set config: json_retain(json_object())
+  call: test_stripe()
+  call: test_coinbase()
+  call: test_cdp_token()
+  call: test_numbers()
+  call: test_settle()
+  call: test_footer()
+  if: failures > 0
+    print: "failures: " + failures
+    call: process_exit(1)
+  print: "PAYMENTS_PASS"
+  call: process_exit(0)

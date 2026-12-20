@@ -1,0 +1,248 @@
+import "CommissionText.ow"
+
+# Ordering a commission, its private channel, the log entry with its
+# discussion thread, and closing.
+
+# ---- ordering ----
+
+fn commission_order(event ptr) -> int:
+  set guild: guild_of(event)
+  set state: commission_state(guild)
+  set enabled: cfg_flag("commissions.enabled")
+  # A guild that was set up decides for itself.
+  if: json_string(state, "panel_channel_override") != "" or json_string(state, "staff_roles_override") != "" or json_size(json_get(state, "open_commissions")) > 0
+    set enabled: json_flag(state, "enabled")
+  if: not enabled
+    return: respond(event, "🔒 Commissions are currently **closed**. Please check back later!", 1)
+  set services: commission_services(guild)
+  if: json_size(services) == 0
+    return: respond(event, "⚠️ No services are available at the moment. Please check back later!", 1)
+  set message: discord_message("**What service are you interested in?**\nSelect a service type below to continue your order.")
+  set menu: discord_select(discord_row(message), 3, "commission_service_select", "Choose a service...")
+  set i: 0
+  while: i < json_size(services)
+    call: ticket_menu_option(menu, json_item(services, i), json_string(json_item(services, i), "id"))
+    set i: i + 1
+  set sent: discord_respond(event, 4, discord_private(message, 1))
+  if: not discord_ok(sent)
+    call: log_line("ERROR", "commission order respond error: " + discord_error(sent))
+  return: discord_ok(sent)
+
+fn commission_service_select(event ptr) -> int:
+  if: json_size(json_get(json_get(event, "data"), "values")) == 0
+    return: 0
+  set id: ticket_selected_value(event)
+  set service: list_by(commission_services(guild_of(event)), "id", id)
+  if: service == native_null()
+    return: respond(event, "❌ That service no longer exists. Please try again.", 1)
+  set modal: discord_modal("commission_form:" + id, commission_cut("Order — " + ticket_label(service), 45))
+  set details: discord_input(modal, "details", "What do you want commissioned?", 2, "Describe exactly what you need. The more detail the better!", 1)
+  call: json_set_int(details, "min_length", 20)
+  call: json_set_int(details, "max_length", 1000)
+  call: json_set_int(discord_input(modal, "budget", "Your Budget", 1, "e.g. $50–$100 or open to quote", 1), "max_length", 100)
+  call: json_set_int(discord_input(modal, "timeline", "Timeline / Deadline", 1, "e.g. 2 weeks, ASAP, by Dec 1", 1), "max_length", 100)
+  call: json_set_int(discord_input(modal, "notes", "Additional Notes (optional)", 2, "Anything else we should know? References, examples, etc.", 0), "max_length", 500)
+  return: discord_ok(discord_respond(event, 9, modal))
+
+fn commission_form_submit(event ptr, service_id string) -> int:
+  set guild: guild_of(event)
+  set service: list_by(commission_services(guild), "id", service_id)
+  set name: service_id
+  if: service != native_null()
+    set name: json_string(service, "name")
+  set ticket: json_object()
+  call: json_set_text(ticket, "user_id", actor_id(event))
+  call: json_set_text(ticket, "service_id", service_id)
+  call: json_set_text(ticket, "service_name", name)
+  call: json_set_text(ticket, "details", text_trim(discord_field(event, "details"), ""))
+  call: json_set_text(ticket, "budget", text_trim(discord_field(event, "budget"), ""))
+  call: json_set_text(ticket, "timeline", text_trim(discord_field(event, "timeline"), ""))
+  call: json_set_text(ticket, "notes", text_trim(discord_field(event, "notes"), ""))
+  if: json_string(ticket, "details") == "" or json_string(ticket, "budget") == "" or json_string(ticket, "timeline") == ""
+    call: log_line("WARN", "commission modal empty fields user_id=" + actor_id(event) + " service_id=" + service_id)
+  return: respond(event, commission_open(guild, ticket, json_string(service, "emoji")), 1)
+
+# ---- the channel ----
+
+# "<@client> <@&staff>": who a new commission calls.
+fn commission_staff_ping(guild string) -> string:
+  set staff: commission_staff_roles(guild)
+  set ping: ""
+  set i: 0
+  while: i < json_size(staff)
+    set ping: ping + " <@&" + json_as_text(json_item(staff, i)) + ">"
+    set i: i + 1
+  return: ping
+
+# Creates the channel for a filled-in order; returns what to tell the client.
+fn commission_open(guild string, ticket ptr, emoji string) -> string:
+  # Taken before the first request, so two orders never share a number.
+  set number: json_number(commission_state(guild), "commission_counter") + 1
+  call: json_set_int(commission_state(guild), "commission_counter", number)
+  set user: json_string(ticket, "user_id")
+  set rules: json_array()
+  call: ticket_permission_rule(rules, guild, 0, "0", "1024")
+  call: ticket_permission_rule(rules, user, 1, ticket_member_bits, "0")
+  set body: json_object()
+  call: json_set_text(body, "name", "commission-" + text_pad(number, 4))
+  call: json_set_int(body, "type", 0)
+  if: commission_discord_category(guild) != ""
+    call: json_set_text(body, "parent_id", commission_discord_category(guild))
+  call: json_set(body, "permission_overwrites", rules)
+  set made: discord_create_channel(guild, body)
+  if: not discord_ok(made)
+    return: "❌ Failed to create commission channel: " + discord_error(made)
+  set channel: json_string(discord_data(made), "id")
+  call: json_set_text(ticket, "channel_id", channel)
+  call: json_set_int(ticket, "number", number)
+  call: json_set_text(ticket, "created_at", now_local())
+  call: json_set(commission_open_list(guild), channel, json_copy(ticket))
+  call: guild_save(guild)
+  call: commission_post_details(guild, ticket)
+  if: commission_log_channel(guild) != ""
+    set shown: json_string(ticket, "service_name")
+    if: emoji != ""
+      set shown: commission_resolve_emoji(guild, emoji) + " " + shown
+    call: commission_post_log(guild, commission_log_channel(guild), ticket, shown)
+  return: "✅ Your commission ticket has been opened: <#" + channel + ">\n\nOur team will review your order and get back to you shortly!"
+
+fn commission_post_details(guild string, ticket ptr) -> int:
+  set channel: json_string(ticket, "channel_id")
+  set message: discord_message(mention(json_string(ticket, "user_id")) + commission_staff_ping(guild))
+  call: commission_add_details(message, ticket, lang_active)
+  set sent: discord_send_message(channel, message)
+  if: not discord_ok(sent)
+    return: log_line("ERROR", "commission failed to send details message channel_id=" + channel + ": " + discord_error(sent))
+  set pinned: discord_pin(channel, json_string(discord_data(sent), "id"))
+  if: not discord_ok(pinned)
+    call: log_line("ERROR", "commission failed to pin message channel_id=" + channel + ": " + discord_error(pinned))
+  return: 0
+
+# The order as an embed with its buttons, in one language.
+fn commission_add_details(message ptr, ticket ptr, code string) -> int:
+  set embed: discord_embed(fill(tr_in(code, "commission_ticket_title"), "number", commission_number(ticket)), "", 5793266)
+  call: discord_embed_field(embed, tr_in(code, "commission_field_client"), mention(json_string(ticket, "user_id")), 1)
+  call: discord_embed_field(embed, tr_in(code, "commission_field_service"), commission_safe_value(json_string(ticket, "service_name")), 1)
+  call: discord_embed_field(embed, tr_in(code, "commission_field_budget"), commission_safe_value(json_string(ticket, "budget")), 1)
+  call: discord_embed_field(embed, tr_in(code, "commission_field_timeline"), commission_safe_value(json_string(ticket, "timeline")), 1)
+  call: discord_embed_field(embed, tr_in(code, "commission_field_details"), commission_safe_value(json_string(ticket, "details")), 0)
+  set notes: json_string(ticket, "notes")
+  if: text_trim(notes, "") == ""
+    set notes: tr_in(code, "commission_notes_none")
+  call: discord_embed_field(embed, tr_in(code, "commission_field_notes"), notes, 0)
+  set created: json_string(ticket, "created_at")
+  if: time_parse(created) < 0.0
+    set created: now_local()
+  # Shown as it was written, whatever the time zone is now.
+  set shown: time_format(time_parse(text_sub(created, 0, 19) + "Z"), "%b %-d, %Y %H:%M", "UTC")
+  call: discord_embed_footer(embed, fill(tr_in(code, "commission_ticket_footer"), "date", shown))
+  call: json_set_text(embed, "timestamp", created)
+  call: discord_add_embed(message, embed)
+  set row: discord_row(message)
+  call: discord_button(row, 3, tr_in(code, "commission_btn_invoice"), "commission_invoice_btn:" + json_string(ticket, "channel_id"), "🧾")
+  call: discord_button(row, 4, tr_in(code, "commission_btn_close"), "commission_close_btn", "🔒")
+  return: commission_language_row(message, "commission_ticket_lang:")
+
+fn commission_ticket_language(event ptr, code string) -> int:
+  set ticket: commission_find(guild_of(event), json_string(event, "channel_id"))
+  if: ticket == native_null()
+    return: respond(event, tr_in(code, "commission_ticket_not_found"), 1)
+  set message: json_object()
+  call: commission_add_details(message, ticket, code)
+  return: discord_ok(discord_respond(event, 4, discord_private(message, 1)))
+
+# ---- the log entry ----
+
+# Posts the order where freelancers can quote it and opens its thread.
+fn commission_post_log(guild string, log string, ticket ptr, service string) -> int:
+  set channel: json_string(ticket, "channel_id")
+  set embed: discord_embed("New Commission for " + service, "", 5763719)
+  call: discord_embed_field(embed, "Client", mention(json_string(ticket, "user_id")), 1)
+  call: discord_embed_field(embed, "Service", service, 1)
+  call: discord_embed_field(embed, "Access", "No freelancer selected yet", 1)
+  call: discord_embed_field(embed, "Budget", commission_safe_value(json_string(ticket, "budget")), 1)
+  call: discord_embed_field(embed, "Timeframe", commission_safe_value(json_string(ticket, "timeline")), 1)
+  call: discord_embed_field(embed, "Project Description", commission_safe_value(json_string(ticket, "details")), 0)
+  call: discord_embed_field(embed, "Additional Notes", commission_safe_value(json_string(ticket, "notes")), 0)
+  call: discord_embed_now(embed)
+  set message: discord_message(text_trim(commission_staff_ping(guild), ""))
+  call: discord_add_embed(message, embed)
+  call: commission_log_buttons(message, guild, channel, "", 1)
+  set sent: discord_send_message(log, message)
+  if: not discord_ok(sent)
+    return: log_line("ERROR", "commission failed to post log message channel_id=" + channel + ": " + discord_error(sent))
+  call: json_set_text(ticket, "log_channel_id", log)
+  call: json_set_text(ticket, "log_message_id", json_string(discord_data(sent), "id"))
+  call: commission_open_thread(guild, ticket)
+  return: commission_store_log(guild, ticket)
+
+fn commission_open_thread(guild string, ticket ptr) -> int:
+  set body: json_object()
+  call: json_set_text(body, "name", "commission-" + commission_number(ticket) + "-discussion")
+  call: json_set_int(body, "auto_archive_duration", 10080)
+  set made: discord_thread_from_message(json_string(ticket, "log_channel_id"), json_string(ticket, "log_message_id"), body)
+  if: not discord_ok(made)
+    return: log_line("ERROR", "commission failed to create discussion thread channel_id=" + json_string(ticket, "channel_id") + ": " + discord_error(made))
+  set thread: json_string(discord_data(made), "id")
+  call: json_set_text(ticket, "discussion_thread_id", thread)
+  call: discord_send_text(thread, commission_brief(ticket))
+  return: commission_edit_log_buttons(guild, ticket, 1)
+
+# Quotes may have arrived, or the commission may be closed, since it was stored:
+# only add what is new, and do not bring a closed one back.
+fn commission_store_log(guild string, ticket ptr) -> int:
+  set stored: json_get(commission_open_list(guild), json_string(ticket, "channel_id"))
+  if: stored == native_null()
+    return: 0
+  call: json_set(stored, "log_channel_id", json_get(ticket, "log_channel_id"))
+  call: json_set(stored, "log_message_id", json_get(ticket, "log_message_id"))
+  if: json_has(ticket, "discussion_thread_id")
+    call: json_set(stored, "discussion_thread_id", json_get(ticket, "discussion_thread_id"))
+  return: guild_save(guild) == ""
+
+# First message of the discussion thread.
+fn commission_brief(ticket ptr) -> string:
+  set text: "Commission brief for #" + commission_number(ticket) + "\nClient: " + mention(json_string(ticket, "user_id")) + "\nService: " + json_string(ticket, "service_name")
+  set text: text + "\nBudget: " + commission_safe_value(json_string(ticket, "budget")) + "\nTimeframe: " + commission_safe_value(json_string(ticket, "timeline"))
+  set text: text + "\nProject Description:\n" + commission_safe_value(json_string(ticket, "details"))
+  if: text_trim(json_string(ticket, "notes"), "") != ""
+    set text: text + "\nAdditional Notes:\n" + commission_safe_value(json_string(ticket, "notes"))
+  set text: text + "\n\nWhen the buyer writes in their private ticket, their message will appear here. Reply directly to a mirrored client message to send your response back to the buyer. Use Send Quote on the log message to quote the job."
+  return: commission_truncate(text, 1900)
+
+# ---- closing ----
+
+fn commission_close_button(event ptr) -> int:
+  if: not commission_is_channel(guild_of(event), json_string(event, "channel_id"))
+    return: respond(event, "❌ This is not an active commission channel.", 1)
+  set message: discord_message("Are you sure you want to close this commission? The channel will be deleted.")
+  set row: discord_row(message)
+  call: discord_button(row, 4, "Yes, close it", "commission_close_confirm", "")
+  call: discord_button(row, 2, "Cancel", "commission_close_cancel", "")
+  return: discord_ok(discord_respond(event, 4, discord_private(message, 1)))
+
+fn commission_close_confirm(event ptr) -> int:
+  set ticket: commission_find(guild_of(event), json_string(event, "channel_id"))
+  if: ticket == native_null()
+    return: respond(event, "❌ Commission not found.", 1)
+  call: discord_reply(event, "🔒 Closing commission...", 0)
+  return: commission_close(event, ticket)
+
+fn commission_close(event ptr, ticket ptr) -> int:
+  set guild: guild_of(event)
+  set channel: json_string(event, "channel_id")
+  set transcript: ticket_transcript(channel)
+  if: commission_log_channel(guild) != ""
+    set embed: discord_embed("Commission #" + commission_number(ticket) + " Closed", "", 15548997)
+    call: discord_embed_field(embed, "Client", mention(json_string(ticket, "user_id")), 1)
+    call: discord_embed_field(embed, "Closed By", mention(actor_id(event)), 1)
+    # Discord refuses a message with an empty field, and the transcript with it.
+    call: discord_embed_field(embed, "Service", first_text(json_string(ticket, "service_name"), "—"), 1)
+    call: discord_embed_field(embed, "Budget", first_text(json_string(ticket, "budget"), "—"), 1)
+    call: discord_embed_field(embed, "Timeline", first_text(json_string(ticket, "timeline"), "—"), 1)
+    call: discord_embed_field(embed, "Opened At", first_text(json_string(ticket, "created_at"), "—"), 1)
+    call: ticket_send_transcript(commission_log_channel(guild), embed, "commission-" + commission_number(ticket) + "-transcript.txt", transcript)
+  call: json_remove(commission_open_list(guild), channel)
+  call: guild_save(guild)
+  call: task_sleep(3000.0)
+  return: discord_ok(discord_delete_channel(channel))

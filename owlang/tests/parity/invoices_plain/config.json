@@ -1,0 +1,14 @@
+{
+  "discord": {
+    "token": "test-token",
+    "guild_id": "300000000000000001"
+  },
+  "database": {
+    "driver": "sqlite"
+  },
+  "commissions": {
+    "enabled": true,
+    "paypal_email": "pay@example.com",
+    "paypal_me_user": "shopme"
+  }
+}

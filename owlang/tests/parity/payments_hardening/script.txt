@@ -1,0 +1,18 @@
+# Here the bots differ ON PURPOSE. The Go bot believes any webhook when no secret
+# is configured, and PayPal's always, so anybody can mark an invoice as paid.
+# The OWLang bot asks the gateway first (503 when it does not confirm). It also
+# announces INV-0005, settled just before a crash, but not INV-0006, whose
+# message had gone out. An event without an id matches nothing.
+answer POST api-m.sandbox.paypal.com/v1/oauth2/token 200 {"access_token":"A1","expires_in":3600}
+answer GET api-m.sandbox.paypal.com/v2/invoicing/invoices/INV2-FORGED 200 {"status":"SENT"}
+answer GET api.stripe.com/v1/checkout/sessions/cs_open 200 {"payment_status":"unpaid"}
+answer GET api.stripe.com/v1/checkout/sessions/cs_paid 200 {"payment_status":"paid"}
+answer GET api.commerce.coinbase.com/charges/ch_new 500 {}
+answer GET /channels/400000000000000001/messages 200 [{"id":"1","author":{"id":"100"},"embeds":[{"title":"✅ Payment Received!","fields":[{"name":"Invoice","value":"`INV-0006`"}]}]},{"id":"2","author":{"id":"200000000000000007"},"embeds":[{"title":"✅ Payment Received!","fields":[{"name":"Invoice","value":"`INV-0005`"}]}]}]
+request POST http://127.0.0.1:8471/ipn/paypal {"body":"{\"event_type\":\"INVOICING.INVOICE.PAID\",\"resource\":{}}"}
+request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"\"}}}"}
+request POST http://127.0.0.1:8471/ipn/paypal {"body":"{\"event_type\":\"INVOICING.INVOICE.PAID\",\"resource\":{\"id\":\"INV2-FORGED\"}}"}
+request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_open\"}}}"}
+request POST http://127.0.0.1:8471/webhook/coinbase {"body":"{\"event\":{\"type\":\"charge:confirmed\",\"data\":{\"id\":\"ch_new\"}}}"}
+request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_paid\"}}}","times":5}
+slash invoice.list

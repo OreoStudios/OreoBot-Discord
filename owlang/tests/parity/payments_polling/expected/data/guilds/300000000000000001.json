@@ -1,0 +1,382 @@
+{
+  "guild_id": "300000000000000001",
+  "ticket_runtime": {
+    "panel_message_id": "",
+    "ticket_counter": 0,
+    "open_tickets": {}
+  },
+  "commissions_runtime": {
+    "enabled": true,
+    "commission_counter": 0,
+    "invoice_counter": 18,
+    "services": [],
+    "open_commissions": {},
+    "invoices": [
+      {
+        "number": 1,
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 10,
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": true,
+        "paypal_invoice_id": "P-PAID"
+      },
+      {
+        "number": 2,
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 11,
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": true,
+        "paypal_invoice_id": "P-MARKED"
+      },
+      {
+        "number": 3,
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 12,
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "voided": true,
+        "paypal_invoice_id": "P-PART"
+      },
+      {
+        "number": 4,
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 13,
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "paypal_invoice_id": "P-500"
+      },
+      {
+        "number": 5,
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 14,
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": true,
+        "stripe_session_id": "S-PAID"
+      },
+      {
+        "number": 6,
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 15,
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": true,
+        "stripe_session_id": "S-OPEN"
+      },
+      {
+        "number": 7,
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 16,
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "voided": true,
+        "stripe_session_id": "S-PAID"
+      },
+      {
+        "number": 8,
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 17,
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": true,
+        "stripe_session_id": "S-PAID"
+      },
+      {
+        "number": 9,
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 18,
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": true,
+        "coinbase_crypto_payments": [
+          {
+            "asset": "BTC",
+            "address": "addrexact",
+            "address_id": "exact",
+            "account_id": "acc",
+            "amount": "0.01"
+          }
+        ]
+      },
+      {
+        "number": 10,
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 19,
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": true,
+        "coinbase_crypto_payments": [
+          {
+            "asset": "BTC",
+            "address": "addrunder",
+            "address_id": "under",
+            "account_id": "acc",
+            "amount": "1.00"
+          }
+        ]
+      },
+      {
+        "number": 11,
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 20,
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": true,
+        "coinbase_crypto_payments": [
+          {
+            "asset": "BTC",
+            "address": "addrtolerated",
+            "address_id": "tolerated",
+            "account_id": "acc",
+            "amount": "1.00"
+          }
+        ]
+      },
+      {
+        "number": 12,
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 21,
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": true,
+        "coinbase_crypto_payments": [
+          {
+            "asset": "BTC",
+            "address": "addrover",
+            "address_id": "over",
+            "account_id": "acc",
+            "amount": "1.00"
+          }
+        ]
+      },
+      {
+        "number": 13,
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 22,
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "coinbase_crypto_payments": [
+          {
+            "asset": "BTC",
+            "address": "addrpending",
+            "address_id": "pending",
+            "account_id": "acc",
+            "amount": "1.00"
+          }
+        ]
+      },
+      {
+        "number": 14,
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 23,
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": true,
+        "coinbase_crypto_payments": [
+          {
+            "asset": "BTC",
+            "address": "addrbroken",
+            "address_id": "broken",
+            "account_id": "acc",
+            "amount": "1.00"
+          },
+          {
+            "asset": "USDC",
+            "address": "addrparts",
+            "address_id": "parts",
+            "account_id": "acc",
+            "amount": "30.00"
+          }
+        ]
+      },
+      {
+        "number": 15,
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 24,
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "coinbase_crypto_payments": [
+          {
+            "asset": "BTC",
+            "address": "addrexact",
+            "address_id": "exact",
+            "account_id": "acc",
+            "amount": "0.00"
+          },
+          {
+            "asset": "BTC",
+            "address": "addrexact",
+            "address_id": "exact",
+            "account_id": "acc",
+            "amount": "x"
+          }
+        ]
+      },
+      {
+        "number": 16,
+        "channel_id": "400000000000000001",
+        "message_id": "900000000000000002",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 19.99,
+        "currency": "USD",
+        "description": "crypto",
+        "note": "",
+        "created_at": "2026-12-20T10:13:33Z",
+        "paid": false,
+        "paypal_invoice_id": "INV2-AAAA",
+        "paypal_payer_url": "https://www.paypal.com/invoice/p/#AAAA",
+        "stripe_session_id": "cs_test_1",
+        "stripe_payment_url": "https://checkout.stripe.com/c/pay/cs_test_1",
+        "coinbase_crypto_payments": [
+          {
+            "asset": "BTC",
+            "address": "bc1qtest",
+            "address_id": "a-btc",
+            "account_id": "acc-btc",
+            "amount": "0.00034292"
+          },
+          {
+            "asset": "USDC",
+            "network": "base",
+            "address": "0xabc",
+            "address_id": "a-usdc",
+            "account_id": "acc-usdc",
+            "amount": "21.99"
+          }
+        ]
+      },
+      {
+        "number": 17,
+        "channel_id": "400000000000000001",
+        "message_id": "900000000000000007",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 5,
+        "currency": "XXX",
+        "description": "cached accounts",
+        "note": "",
+        "created_at": "2026-12-20T10:13:35Z",
+        "paid": false,
+        "paypal_invoice_id": "INV2-AAAA",
+        "paypal_payer_url": "https://www.paypal.com/invoice/p/#AAAA",
+        "stripe_session_id": "cs_test_1",
+        "stripe_payment_url": "https://checkout.stripe.com/c/pay/cs_test_1"
+      },
+      {
+        "number": 18,
+        "channel_id": "400000000000000001",
+        "message_id": "900000000000000010",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 100,
+        "currency": "USD",
+        "description": "more failures",
+        "note": "",
+        "created_at": "2026-12-20T10:13:36Z",
+        "paid": false,
+        "paypal_invoice_id": "INV2-AAAA",
+        "paypal_payer_url": "https://www.paypal.com/invoice/p/#AAAA",
+        "stripe_session_id": "cs_test_1",
+        "stripe_payment_url": "https://checkout.stripe.com/c/pay/cs_test_1"
+      }
+    ]
+  },
+  "warnings": {},
+  "autorole": {
+    "enabled": false,
+    "role_id": ""
+  },
+  "role_menus": [],
+  "giveaways": [],
+  "invite_counts": {},
+  "no_ping": {
+    "bypass_users": {}
+  },
+  "link_filter": {}
+}

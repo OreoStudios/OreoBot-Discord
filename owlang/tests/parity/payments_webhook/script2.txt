@@ -1,0 +1,10 @@
+answer GET /users/200000000000000007 200 {"id":"200000000000000007","username":"client","discriminator":"0","avatar":""}
+answer GET /users/200000000000000008 200 {"id":"200000000000000008","username":"other","discriminator":"0","avatar":""}
+answer POST api-m.sandbox.paypal.com/v1/oauth2/token 200 {"access_token":"A1","expires_in":3600}
+answer POST api-m.sandbox.paypal.com/v2/invoicing/invoices 201 {"rel":"self","href":"https://api-m.sandbox.paypal.com/v2/invoicing/invoices/INV2-AAAA/","method":"GET"}
+answer POST api-m.sandbox.paypal.com/v2/invoicing/invoices/INV2-AAAA/send 200 {"links":[{"rel":"self","href":"x"},{"rel":"payer-view","href":"https://www.sandbox.paypal.com/invoice/p/#AAAA"}]}
+# Events for settled invoices arrive again after a restart; one is new.
+request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"id\":\"evt\",\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_1\"}}}","stripe":"whsec_test"}
+request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"id\":\"evt\",\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_restart\"}}}","stripe":"whsec_test"}
+request POST http://127.0.0.1:8471/webhook/coinbase {"body":"{\"event\":{\"type\":\"charge:confirmed\",\"data\":{\"id\":\"ch_1\"}}}","coinbase":"shared_test"}
+slash invoice.list
