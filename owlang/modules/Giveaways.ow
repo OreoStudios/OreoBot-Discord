@@ -1,0 +1,397 @@
+import "Common.ow"
+
+# Giveaways: create, enter, end, reroll, list. They survive a restart.
+
+# "guild:giveaway" -> Unix time at which it ends
+global giveaways_due ptr: native_null()
+
+fn giveaways_commands(commands ptr) -> int:
+  set command: discord_command(commands, "giveaway", "Giveaway management", "8")
+  set sub: discord_option(command, 1, "create", "Create a new giveaway", 0)
+  call: discord_option(sub, 7, "channel", "Channel to post the giveaway in", 1)
+  call: discord_option(sub, 3, "prize", "What are you giving away?", 1)
+  call: discord_option(sub, 3, "duration", "Duration (e.g. 10m, 2h, 1d)", 1)
+  call: discord_option(sub, 4, "winners", "Number of winners (default: 1)", 0)
+  set sub: discord_option(command, 1, "end", "End a giveaway early and pick winners now", 0)
+  call: discord_option(sub, 3, "giveaway_id", "Giveaway ID (from /giveaway list)", 1)
+  set sub: discord_option(command, 1, "reroll", "Reroll the winners of an ended giveaway", 0)
+  call: discord_option(sub, 3, "giveaway_id", "Giveaway ID", 1)
+  call: discord_option(sub, 3, "keep", "Winners to keep: @mention or slot numbers, space/comma-separated (e.g. @Steve or 1,3)", 0)
+  call: discord_option(command, 1, "list", "List all active giveaways", 0)
+  return: 0
+
+fn giveaways_slash(name string, event ptr) -> int:
+  if: name != "giveaway"
+    return: 0
+  if: not is_admin(event)
+    call: respond(event, tr("no_permission"), 1)
+    return: 1
+  switch: discord_subcommand(event)
+    case "create":
+      call: giveaways_create(event)
+    case "end":
+      call: giveaways_end(event)
+    case "reroll":
+      call: giveaways_reroll(event)
+    case "list":
+      call: giveaways_list(event)
+    default:
+      return: 1
+  return: 1
+
+fn giveaways_component(id string, event ptr) -> int:
+  if: starts_with(id, "giveaway_enter:")
+    call: giveaways_enter(text_sub(id, len("giveaway_enter:"), -1), event)
+    return: 1
+  return: starts_with(id, "giveaway_ended_")
+
+# ---- data ----
+
+fn giveaways_all(guild string) -> ptr:
+  return: child_array(guild_state(guild), "giveaways")
+
+fn giveaways_find(guild string, id string) -> ptr:
+  return: list_by(giveaways_all(guild), "id", id)
+
+# Ids of everybody who is entered, each once.
+fn giveaways_entrants(giveaway ptr) -> ptr:
+  set entries: json_get(giveaway, "entrant_ids")
+  set ids: json_keys(entries)
+  set out: json_array()
+  set i: 0
+  while: i < json_size(ids)
+    if: json_flag(entries, json_as_text(json_item(ids, i)))
+      call: json_push(out, json_item(ids, i))
+    set i: i + 1
+  return: out
+
+# Seconds in "10m", "1h30m", "1.5h" or "7d"; -1.0 when it is not a duration.
+fn giveaways_duration(typed string) -> float:
+  set text: text_trim(text_lower(typed), "")
+  if: ends_with(text, "d")
+    set days: text_sub(text, 0, text_size(text) - 1)
+    # 106751 days is the longest time the Go bot could hold.
+    if: not text_is_int(days) or text_to_int(days) < 0 or text_to_int(days) > 106751
+      return: -1.0
+    return: 86400.0 * text_to_int(days)
+  if: not regex_test("^\\+?((\\d+(\\.\\d*)?|\\.\\d+)(ns|us|µs|μs|ms|s|m|h))+$", text)
+    return: -1.0
+  set parts: regex_find("([\\d.]+)(ns|us|µs|μs|ms|s|m|h)", text, 0)
+  set total: 0.0
+  set i: 0
+  while: i < json_size(parts)
+    set part: json_item(parts, i)
+    set total: total + text_to_float(json_as_text(json_item(part, 1))) * giveaways_unit(json_as_text(json_item(part, 2)))
+    set i: i + 1
+  if: total > 9223372036.0
+    return: -1.0
+  return: total
+
+fn giveaways_unit(name string) -> float:
+  switch: name
+    case "h":
+      return: 3600.0
+    case "m":
+      return: 60.0
+    case "s":
+      return: 1.0
+    case "ms":
+      return: 0.001
+    case "ns":
+      return: 0.000000001
+    default:
+      return: 0.000001
+
+# When it ends, in whole seconds. An unreadable time counts as Go's zero time.
+fn giveaways_ends(giveaway ptr) -> float:
+  set ends: time_parse(json_string(giveaway, "ends_at"))
+  if: ends == -1.0
+    return: time_parse("0001-01-01T00:00:00Z")
+  return: ends
+
+fn giveaways_stamp(giveaway ptr) -> string:
+  return: text_fixed(giveaways_ends(giveaway), 0)
+
+# Up to count different ids, every one equally likely.
+fn giveaways_pick(entrants ptr, count int) -> ptr:
+  set left: json_copy(entrants)
+  set chosen: json_array()
+  while: json_size(left) > 0 and json_size(chosen) < count
+    set at: random_int(json_size(left))
+    call: json_push(chosen, json_item(left, at))
+    # The last one takes the freed place.
+    call: json_put(left, at, json_item(left, json_size(left) - 1))
+    call: json_remove_at(left, json_size(left) - 1)
+  return: chosen
+
+fn giveaways_mentions(ids ptr, between string) -> string:
+  set out: json_array()
+  set i: 0
+  while: i < json_size(ids)
+    call: json_push_text(out, mention(json_as_text(json_item(ids, i))))
+    set i: i + 1
+  return: text_join(out, between)
+
+# ---- messages ----
+
+fn giveaways_embed(giveaway ptr) -> ptr:
+  set winners: json_number(giveaway, "winners")
+  set word: tr("giveaway_embed_winner_singular")
+  if: winners > 1
+    set word: tr("giveaway_embed_winner_plural")
+  set text: tr3("giveaway_embed_description", "prize", json_string(giveaway, "prize"), "winners", str(winners), "winner_word", word)
+  set text: fill(fill(text, "host_id", json_string(giveaway, "host_id")), "entries", str(json_size(giveaways_entrants(giveaway))))
+  set embed: discord_embed(tr("giveaway_embed_title"), fill(text, "timestamp", giveaways_stamp(giveaway)), 16741370)
+  call: discord_embed_footer(embed, tr1("giveaway_embed_footer", "time", time_format(giveaways_ends(giveaway), "%b %d, %Y %H:%M", "UTC")))
+  call: json_set_text(embed, "timestamp", json_string(giveaway, "ends_at"))
+  return: embed
+
+# A message with one embed and one button.
+fn giveaways_message(embed ptr, style int, label string, id string, disabled int) -> ptr:
+  set message: json_object()
+  call: discord_add_embed(message, embed)
+  set button: discord_button(discord_row(message), style, label, id, "")
+  call: json_set_bool(button, "disabled", disabled)
+  return: message
+
+# Shows the new number of entries.
+fn giveaways_update_task(unused int) -> int:
+  set parts: text_fields(task_payload())
+  set giveaway: giveaways_find(json_as_text(json_item(parts, 0)), json_as_text(json_item(parts, 1)))
+  # The closing message must not be turned back into an open giveaway.
+  if: giveaway == native_null() or json_flag(giveaway, "ended")
+    return: 0
+  set message: json_object()
+  call: discord_add_embed(message, giveaways_embed(giveaway))
+  call: discord_edit_message(json_string(giveaway, "channel_id"), json_string(giveaway, "message_id"), message)
+  return: 0
+
+# ---- commands ----
+
+fn giveaways_create(event ptr) -> int:
+  if: not discord_ok(discord_defer(event, 1))
+    return: 0
+  set guild: guild_of(event)
+  set channel: discord_option_text(event, "channel", "")
+  set prize: discord_option_text(event, "prize", "")
+  set winners: discord_option_int(event, "winners", 1)
+  if: winners < 1
+    set winners: 1
+  if: winners > 20
+    set winners: 20
+  set seconds: giveaways_duration(discord_option_text(event, "duration", ""))
+  if: seconds <= 0.0
+    return: followup(event, tr("giveaway_invalid_duration"))
+  set ends: time_now() + seconds
+  set giveaway: json_object()
+  call: json_set_text(giveaway, "id", "")
+  call: json_set_text(giveaway, "guild_id", guild)
+  call: json_set_text(giveaway, "channel_id", channel)
+  call: json_set_text(giveaway, "message_id", "")
+  call: json_set_text(giveaway, "prize", prize)
+  call: json_set_int(giveaway, "winners", winners)
+  call: json_set_text(giveaway, "ends_at", time_rfc3339(ends, ""))
+  call: json_set_text(giveaway, "host_id", actor_id(event))
+  call: json_set_bool(giveaway, "ended", 0)
+  call: json_set(giveaway, "winner_ids", json_array())
+  call: json_set(giveaway, "entrant_ids", json_object())
+  set embed: giveaways_embed(giveaway)
+  set sent: discord_send_message(channel, giveaways_message(embed, 1, tr("giveaway_embed_enter_btn"), "giveaway_enter:pending", 0))
+  if: not discord_ok(sent)
+    return: followup(event, tr1("giveaway_post_failed", "error", discord_error(sent)))
+  # The message's own id names the giveaway, so the button needs a second step.
+  set id: json_string(discord_data(sent), "id")
+  call: discord_edit_message(channel, id, giveaways_message(embed, 1, tr("giveaway_embed_enter_btn"), "giveaway_enter:" + id, 0))
+  call: json_set_text(giveaway, "id", id)
+  call: json_set_text(giveaway, "message_id", id)
+  call: json_push(giveaways_all(guild), giveaway)
+  call: guild_save(guild)
+  call: giveaways_schedule(guild, id, ends)
+  set text: tr3("giveaway_started", "prize", prize, "id", id, "channel_id", channel)
+  return: followup(event, fill(fill(text, "timestamp", giveaways_stamp(giveaway)), "winners", str(winners)))
+
+fn giveaways_end(event ptr) -> int:
+  set guild: guild_of(event)
+  set id: discord_option_text(event, "giveaway_id", "")
+  set giveaway: giveaways_find(guild, id)
+  if: giveaway == native_null()
+    return: respond(event, tr1("giveaway_not_found", "id", id), 1)
+  if: json_flag(giveaway, "ended")
+    return: respond(event, tr("giveaway_already_ended"), 1)
+  call: giveaways_finish(guild, id)
+  return: respond(event, tr1("giveaway_ended_early", "id", id), 1)
+
+# Previous winners named in "@Steve 1,3": mentions, ids or places on the list.
+fn giveaways_kept(giveaway ptr, typed string) -> ptr:
+  set previous: json_get(giveaway, "winner_ids")
+  set tokens: text_fields(text_replace(typed, ",", " "))
+  set kept: json_array()
+  set i: 0
+  while: i < json_size(tokens)
+    set token: json_as_text(json_item(tokens, i))
+    set id: first_text(match_group("^<@!?(.*)>$", token, 1), token)
+    set place: text_to_int(token)
+    if: place >= 1 and place <= json_number(giveaway, "winners")
+      set id: json_as_text(json_item(previous, place - 1))
+    if: list_has(previous, id) and not list_has(kept, id)
+      call: json_push_text(kept, id)
+    set i: i + 1
+  return: kept
+
+fn giveaways_without(ids ptr, taken ptr) -> ptr:
+  set out: json_array()
+  set i: 0
+  while: i < json_size(ids)
+    if: not list_has(taken, json_as_text(json_item(ids, i)))
+      call: json_push(out, json_item(ids, i))
+    set i: i + 1
+  return: out
+
+fn giveaways_reroll(event ptr) -> int:
+  set guild: guild_of(event)
+  set id: discord_option_text(event, "giveaway_id", "")
+  set giveaway: giveaways_find(guild, id)
+  if: giveaway == native_null()
+    return: respond(event, tr1("giveaway_not_found_short", "id", id), 1)
+  if: not json_flag(giveaway, "ended")
+    return: respond(event, tr("giveaway_still_active"), 1)
+  set entrants: giveaways_entrants(giveaway)
+  if: json_size(entrants) == 0
+    return: respond(event, tr("giveaway_no_entrants"), 1)
+  set kept: giveaways_kept(giveaway, discord_option_text(event, "keep", ""))
+  set places: json_number(giveaway, "winners") - json_size(kept)
+  if: places <= 0
+    return: respond(event, tr("giveaway_reroll_nothing_to_reroll"), 1)
+  set entrants: giveaways_without(entrants, kept)
+  if: json_size(entrants) == 0
+    return: respond(event, tr("giveaway_no_entrants"), 1)
+  set fresh: giveaways_pick(entrants, places)
+  call: json_set(giveaway, "winner_ids", list_join(kept, fresh))
+  call: guild_save(guild)
+  set channel: json_string(giveaway, "channel_id")
+  set prize: json_string(giveaway, "prize")
+  set new_names: giveaways_mentions(fresh, ", ")
+  if: json_size(kept) == 0
+    call: discord_send_text(channel, tr2("giveaway_reroll_announce", "prize", prize, "mentions", new_names))
+    return: respond(event, tr1("giveaway_rerolled", "mentions", new_names), 1)
+  set kept_names: giveaways_mentions(kept, ", ")
+  call: discord_send_text(channel, tr3("giveaway_reroll_partial_announce", "prize", prize, "kept", kept_names, "new", new_names))
+  return: respond(event, tr2("giveaway_rerolled_partial", "kept", kept_names, "new", new_names), 1)
+
+fn giveaways_list(event ptr) -> int:
+  set listed: giveaways_all(guild_of(event))
+  set text: ""
+  set i: 0
+  while: i < json_size(listed)
+    set giveaway: json_item(listed, i)
+    if: not json_flag(giveaway, "ended")
+      set line: tr3("giveaway_list_entry", "id", json_string(giveaway, "id"), "prize", json_string(giveaway, "prize"), "winners", str(json_number(giveaway, "winners")))
+      set line: fill(fill(line, "entries", str(json_size(giveaways_entrants(giveaway)))), "timestamp", giveaways_stamp(giveaway))
+      set text: text + fill(line, "channel_id", json_string(giveaway, "channel_id"))
+    set i: i + 1
+  if: text == ""
+    return: respond(event, tr("giveaway_none_active"), 1)
+  return: respond(event, tr("giveaway_list_header") + text, 1)
+
+# The button enters a member, or takes an entry back.
+fn giveaways_enter(id string, event ptr) -> int:
+  set guild: guild_of(event)
+  set user: actor_id(event)
+  set giveaway: giveaways_find(guild, id)
+  if: giveaway == native_null() or json_flag(giveaway, "ended")
+    return: respond(event, tr("giveaway_already_ended_btn"), 1)
+  set entries: child_object(giveaway, "entrant_ids")
+  set answer: "giveaway_entered"
+  if: json_flag(entries, user)
+    call: json_remove(entries, user)
+    set answer: "giveaway_left"
+  else:
+    call: json_set_bool(entries, user, 1)
+  call: guild_save(guild)
+  call: ow_rt_spawn(native_callback("giveaways_update_task"), guild + " " + id)
+  return: respond(event, tr(answer), 1)
+
+# ---- ending ----
+
+# Ends a giveaway once, whoever asks first: nothing waits between the check and
+# the saved result, so the timer and /giveaway end cannot both get through.
+fn giveaways_finish(guild string, id string) -> int:
+  call: json_remove(giveaways_timers(), guild + ":" + id)
+  set giveaway: giveaways_find(guild, id)
+  if: giveaway == native_null() or json_flag(giveaway, "ended")
+    return: 0
+  set entrants: giveaways_entrants(giveaway)
+  set winners: giveaways_pick(entrants, json_number(giveaway, "winners"))
+  call: json_set_bool(giveaway, "ended", 1)
+  call: json_set(giveaway, "winner_ids", winners)
+  call: guild_save(guild)
+  set channel: json_string(giveaway, "channel_id")
+  set prize: json_string(giveaway, "prize")
+  set embed: discord_embed(tr("giveaway_ended_embed_title"), tr2("giveaway_ended_embed_description", "prize", prize, "entries", str(json_size(entrants))), 8421504)
+  call: discord_edit_message(channel, json_string(giveaway, "message_id"), giveaways_message(embed, 2, tr("giveaway_ended_btn_label"), "giveaway_ended_" + id, 1))
+  if: json_size(entrants) == 0
+    call: discord_send_text(channel, tr1("giveaway_no_entrants_end", "prize", prize))
+    return: 1
+  call: discord_send_text(channel, tr2("giveaway_winners_announce", "prize", prize, "mentions", giveaways_mentions(winners, " ")) + "\n\n" + tr1("giveaway_reroll_hint", "id", id))
+  return: 1
+
+# ---- timers ----
+
+fn giveaways_timers() -> ptr:
+  if: giveaways_due == native_null()
+    set giveaways_due: json_retain(json_object())
+  return: giveaways_due
+
+fn giveaways_schedule(guild string, id string, ends float) -> int:
+  call: json_set_float(giveaways_timers(), guild + ":" + id, ends)
+  return: queue_push("giveaways-wake", "1")
+
+# Starts every due ending; returns the milliseconds until the next look.
+fn giveaways_fire() -> float:
+  set keys: json_keys(giveaways_timers())
+  set wait: 1000.0
+  set i: 0
+  while: i < json_size(keys)
+    set key: json_as_text(json_item(keys, i))
+    set left: 1000.0 * (json_decimal(giveaways_due, key) - time_now())
+    if: left <= 0.0
+      if: ow_rt_spawn(native_callback("giveaways_finish_task"), key) == 0
+        call: json_remove(giveaways_due, key)
+    else:
+      if: left < wait
+        set wait: left
+    set i: i + 1
+  return: wait
+
+# One task watches all giveaways. It looks at the clock at least every second,
+# so a corrected system time counts.
+fn giveaways_clock_task(unused int) -> int:
+  while: not runtime_stopping()
+    set mark: pool_mark()
+    call: queue_pop("giveaways-wake", giveaways_fire())
+    call: pool_release(mark)
+  return: 0
+
+fn giveaways_finish_task(unused int) -> int:
+  set key: task_payload()
+  set at: text_find(key, ":", 0)
+  return: giveaways_finish(text_sub(key, 0, at), text_sub(key, at + 1, -1))
+
+# Watches the running giveaways of every server again. One that ended while the
+# bot was away is due at once.
+fn giveaways_online() -> int:
+  set guilds: json_keys(guild_states)
+  set i: 0
+  while: i < json_size(guilds)
+    set guild: json_as_text(json_item(guilds, i))
+    set listed: giveaways_all(guild)
+    set k: 0
+    while: k < json_size(listed)
+      set giveaway: json_item(listed, k)
+      set ends: time_parse(json_string(giveaway, "ends_at"))
+      if: not json_flag(giveaway, "ended") and ends != -1.0
+        call: giveaways_schedule(guild, json_string(giveaway, "id"), ends)
+      set k: k + 1
+    set i: i + 1
+  call: ow_rt_spawn(native_callback("giveaways_clock_task"), "")
+  return: log_line("INFO", "giveaway timers restored")

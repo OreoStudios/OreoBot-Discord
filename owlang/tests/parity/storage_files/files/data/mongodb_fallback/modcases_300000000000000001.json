@@ -1,0 +1,29 @@
+[
+  {
+    "id": 1,
+    "guild_id": "300000000000000001",
+    "user_id": "200000000000000007",
+    "mod_id": "200000000000000001",
+    "action": "Warn (#1)",
+    "reason": "First \"quoted\" \u003cb\u003e \u0026 é 🎉",
+    "timestamp": "2026-12-20T09:37:24Z"
+  },
+  {
+    "id": 2,
+    "guild_id": "300000000000000001",
+    "user_id": "200000000000000007",
+    "mod_id": "200000000000000001",
+    "action": "Warn (#2)",
+    "reason": "it's; DROP TABLE warnings; --",
+    "timestamp": "2026-12-20T09:37:24Z"
+  },
+  {
+    "id": 3,
+    "guild_id": "300000000000000001",
+    "user_id": "200000000000000008",
+    "mod_id": "200000000000000001",
+    "action": "Warn (#1)",
+    "reason": "line\nbreak\tand \\ slash",
+    "timestamp": "2026-12-20T09:37:25Z"
+  }
+]

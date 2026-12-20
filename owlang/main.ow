@@ -1,16 +1,20 @@
 import "modules/Bot.ow"
+import "modules/Backup.ow"
 
 # OreoBot, compiled to a native program.
 # Options: -config <file>  -cleanup  -restart <minutes>
+#          -backup <dir>  -restore <dir>   (see README.md; the bot does not start)
 # Exit codes: 0 stopped, 1 failure, 2 scheduled restart (or a bad option).
 
 global option_config string: "config.json"
 global option_cleanup int: 0
 global option_restart int: -1
+global option_backup string: ""
+global option_restore string: ""
 
 fn usage(problem string) -> int:
   print: problem
-  print: "Usage: oreobot [-config file] [-cleanup] [-restart minutes]"
+  print: "Usage: oreobot [-config file] [-cleanup] [-restart minutes] [-backup dir | -restore dir]"
   return: process_exit(2)
 
 # Accepts -name value, -name=value and the same with two dashes.
@@ -24,18 +28,32 @@ fn read_options() -> int:
     if: name == "cleanup"
       set option_cleanup: value != "false"
     else:
-      if: name != "config" and name != "restart"
+      if: not regex_test("^(config|restart|backup|restore)$", name)
         call: usage("unknown option: " + arg)
       if: not contains(arg, "=")
         set i: i + 1
         set value: json_as_text(json_item(args, i))
-      if: name == "config"
-        set option_config: value
-      else:
-        if: not text_is_int(value)
-          call: usage("-restart needs a number of minutes")
-        set option_restart: text_to_int(value)
+      call: set_option(name, value)
     set i: i + 1
+  if: option_backup != "" and option_restore != ""
+    call: usage("use either -backup or -restore")
+  return: 0
+
+fn set_option(name string, value string) -> int:
+  switch: name
+    case "config":
+      set option_config: value
+    case "restart":
+      if: not text_is_int(value)
+        call: usage("-restart needs a number of minutes")
+      set option_restart: text_to_int(value)
+    default:
+      if: value == ""
+        call: usage("-" + name + " needs a directory")
+      if: name == "backup"
+        set option_backup: value
+      else:
+        set option_restore: value
   return: 0
 
 fn register_commands(commands ptr) -> int:
@@ -72,6 +90,8 @@ fn run() -> int:
   if: problem != ""
     call: log_line("ERROR", "failed to load config: " + problem)
     return: 1
+  if: option_backup + option_restore != ""
+    return: backup_command(option_backup, option_restore)
   set token: cfg_text("discord.token")
   if: token == "" or token == "YOUR_DISCORD_BOT_TOKEN_HERE"
     call: log_line("ERROR", "set your bot token in config.json → discord.token")

@@ -1,0 +1,382 @@
+import "@owcord/native/testing/MockDiscord.ow"
+import "../modules/Database.ow"
+import "../modules/Backup.ow"
+import "../modules/Roles.ow"
+import "../modules/Giveaways.ow"
+import "../modules/Github.ow"
+
+# Data of the Go bot, crashes while saving, backups, and the parts of roles,
+# giveaways and GitHub notifications that no parity scenario can show.
+# Runs in an empty directory. Started as "<program> writer" it only saves.
+
+global guild string: "300000000000000001"
+
+# ---- helpers ----
+
+# The recorded data of the Go bot, also when started from another directory.
+fn fixture(name string) -> string:
+  set path: "owlang/tests/parity/" + name + "/files/data"
+  if: file_exists(path)
+    return: path
+  return: "/w/OreoBot-Discord/" + path
+
+fn clear_data() -> int:
+  call: store_close()
+  if: guild_states != native_null()
+    call: json_release(guild_states)
+  set guild_states: native_null()
+  return: backup_discard("data")
+
+# Starts over with the recorded data and this database section.
+fn use_fixture(name string, database string) -> int:
+  call: clear_data()
+  set source: fixture(name)
+  set files: backup_list(source)
+  call: mock_check(json_size(files) > 2, "fixture " + source)
+  set i: 0
+  while: i < json_size(files)
+    set path: json_as_text(json_item(files, i))
+    call: file_write_blob("data" + text_sub(path, text_size(source), -1), file_blob(path, 0), 420)
+    set i: i + 1
+  call: file_write("config.json", "{\"database\":" + database + ",\"github\":{\"webhook_secret\":\"key\"}}")
+  call: mock_same(config_load("config.json"), "", "config")
+  return: mock_same(store_open(), "", "open database")
+
+# Everything in first is still in second.
+fn keeps(first ptr, second ptr) -> int:
+  if: json_kind(first) != "object"
+    return: json_equal(first, second)
+  set keys: json_keys(first)
+  set i: 0
+  while: i < json_size(keys)
+    set key: json_as_text(json_item(keys, i))
+    if: not json_has(second, key) or not keeps(json_get(first, key), json_get(second, key))
+      return: 0
+    set i: i + 1
+  return: 1
+
+fn find_file(dir string, pattern string) -> string:
+  set files: backup_list(dir)
+  set i: 0
+  while: i < json_size(files)
+    if: regex_test(pattern, json_as_text(json_item(files, i)))
+      return: json_as_text(json_item(files, i))
+    set i: i + 1
+  return: ""
+
+# ---- storage ----
+
+fn test_guild_file() -> int:
+  call: use_fixture("storage_files", "{\"driver\":\"mongodb\"}")
+  set state: json_parse(file_text(guild_path(guild), 0))
+  call: json_set(state, "future", json_parse("{\"list\":[1,2.5,null],\"id\":12345678901234567890,\"deep\":{\"é\":\"🎉\"}}"))
+  call: json_set_text(json_item(json_get(state, "giveaways"), 0), "future_note", "kept")
+  call: json_set_text(json_get(state, "autorole"), "future_flag", "kept")
+  call: file_write(guild_path(guild), json_write(state, 1))
+  call: mock_check(guild_load_all() == 1, "one guild loaded")
+  call: mock_same(guild_save(guild), "", "save")
+  set again: json_parse(file_text(guild_path(guild), 0))
+  call: mock_check(keeps(state, again), "nothing is lost when a guild file is saved")
+  call: mock_check(json_decimal(json_item(json_get(json_get(again, "commissions_runtime"), "invoices"), 0), "amount") == 19.99, "invoice amount")
+  return: 0
+
+fn test_store(user string) -> int:
+  set listed: store_warnings(guild, user)
+  call: mock_check(json_size(listed) == 2, "warnings of the Go bot")
+  call: mock_same(json_string(json_item(listed, 0), "reason"), "First \"quoted\" <b> & é 🎉", "first reason")
+  call: mock_same(json_string(json_item(listed, 1), "reason"), "it's; DROP TABLE warnings; --", "second reason")
+  set cases: store_cases(guild, user, 10)
+  call: mock_check(json_size(cases) == 2, "cases of the Go bot")
+  call: mock_same(json_string(json_item(cases, 0), "action"), "Warn (#2)", "newest case first")
+  call: mock_check(store_add_warning(guild, user, "5", "third 'é'", "2026-01-02T03:04:05Z"), "add warning")
+  call: mock_check(store_add_case(guild, user, "5", "Mute", "noise", "10m", "2026-01-02T03:04:05Z"), "add case")
+  call: store_close()
+  call: mock_same(store_open(), "", "open again")
+  set added: json_item(store_warnings(guild, user), 2)
+  call: mock_same(json_string(added, "reason") + json_string(added, "mod_id") + json_string(added, "timestamp"), "third 'é'52026-01-02T03:04:05Z", "new warning")
+  set newest: store_cases(guild, user, 1)
+  call: mock_check(json_size(newest) == 1, "case limit")
+  call: mock_same(json_string(json_item(newest, 0), "action") + json_string(json_item(newest, 0), "duration"), "Mute10m", "new case")
+  call: mock_check(store_clear_warnings(guild, user), "clear")
+  call: mock_check(json_size(store_warnings(guild, user)) == 0, "cleared")
+  call: mock_check(json_size(store_warnings(guild, "200000000000000008")) == 1, "other warnings stay")
+  call: mock_check(json_size(store_cases(guild, user, 10)) == 3, "cases stay")
+  return: 0
+
+fn test_unreadable() -> int:
+  call: use_fixture("storage_files", "{\"driver\":\"mongodb\"}")
+  call: file_write(guild_path(guild), "{\"guild_id\":\"30")
+  call: file_write("data/mongodb_fallback/modcases_" + guild + ".json", "[{\"id\":1,")
+  call: guild_save(guild)
+  call: store_add_case(guild, "5", "6", "Kick", "", "", "2026-01-02T03:04:05Z")
+  call: mock_same(file_text(find_file("data/guilds", "\\.unreadable-\\d+$"), 0), "{\"guild_id\":\"30", "damaged guild file is kept")
+  call: mock_same(file_text(find_file("data/mongodb_fallback", "\\.unreadable-\\d+$"), 0), "[{\"id\":1,", "damaged case file is kept")
+  call: mock_check(json_size(store_cases(guild, "5", 9)) == 1, "new case file")
+  return: 0
+
+# ---- killed while saving ----
+
+fn writer() -> int:
+  set state: guild_state("77")
+  set filler: "0123456789abcdef"
+  while: text_size(filler) < 400000
+    set filler: filler + filler
+  call: json_set_text(state, "filler", filler)
+  while: 1
+    set mark: pool_mark()
+    call: json_set_int(state, "round", json_number(state, "round") + 1)
+    call: guild_save("77")
+    call: pool_release(mark)
+  return: 0
+
+fn test_kill() -> int:
+  call: clear_data()
+  set command: json_array()
+  call: json_push(command, json_item(process_args(), 0))
+  call: json_push_text(command, "writer")
+  set last: 0
+  set i: 0
+  while: i < 40
+    set mark: pool_mark()
+    set child: proc_spawn(command, 0, 0)
+    call: task_sleep(60.0 + random_int(140))
+    call: proc_kill(child)
+    call: proc_close(child)
+    if: file_exists(guild_path("77"))
+      set state: json_parse(file_text(guild_path("77"), 0))
+      set round: json_number(state, "round")
+      call: mock_check(round >= last and text_size(json_string(state, "filler")) > 400000, "file after kill " + i)
+      set last: round
+    call: pool_release(mark)
+    set i: i + 1
+  call: mock_check(last > 40, "the writer was killed while saving, rounds " + last)
+  call: mock_check(guild_load_all() == 1, "unfinished files are ignored")
+  return: 0
+
+# ---- backup ----
+
+fn forget_backups() -> int:
+  call: backup_discard("backups")
+  return: backup_discard("elsewhere")
+
+fn test_backup_round_trip() -> int:
+  call: forget_backups()
+  call: use_fixture("storage_sqlite", "{\"driver\":\"sqlite\"}")
+  set before: file_text(guild_path(guild), 0)
+  call: file_write("data/guilds/1.json.tmp.Ab12Cd", "unfinished")
+  # The bot's own connection stays open, in write-ahead mode, as in a live bot.
+  call: db_query(store_db, "PRAGMA journal_mode=WAL", native_null())
+  call: store_add_warning(guild, "5", "6", "only in the log", "2026-01-02T03:04:05Z")
+  call: mock_same(backup_create("backups", 0), "", "backup")
+  set made: backup_made
+  call: mock_check(regex_test("^backups/oreobot-\\d{8}-\\d{6}$", made), "name " + made)
+  call: mock_check(not file_exists(made + "/data/bot.db-wal"), "a copied database stands alone")
+  call: mock_same(find_file(made, "tmp"), "", "unfinished files are left out")
+  call: mock_same(backup_create("backups", 0), "", "second backup")
+  call: mock_check(backup_made != made, "every backup has its own directory")
+  # Change, add and remove, then go back.
+  call: store_clear_warnings(guild, "5")
+  call: store_close()
+  call: file_write(guild_path(guild), "{\"guild_id\":\"" + guild + "\",\"later\":true}")
+  call: file_write("data/guilds/400000000000000001.json", "{\"new\":1}")
+  call: file_remove("data/counting.json")
+  call: file_write("data/bot.db-wal", "a stale log")
+  call: mock_same(backup_restore(made + "/"), "", "restore")
+  call: mock_same(file_text(guild_path(guild), 0), before, "guild file is back")
+  call: mock_check(file_exists("data/counting.json"), "removed file is back")
+  call: mock_check(not file_exists("data/guilds/400000000000000001.json"), "later file is gone")
+  call: mock_check(file_exists("data/guilds/1.json.tmp.Ab12Cd"), "what was not copied is not removed")
+  call: mock_same(store_open(), "", "restored database")
+  call: mock_same(json_string(json_item(store_warnings(guild, "5"), 0), "reason"), "only in the log", "restored warning")
+  call: mock_check(json_size(store_warnings(guild, "200000000000000007")) == 2, "restored warnings")
+  call: store_close()
+  # The state from before the restore is a backup like any other.
+  set saved: backup_made
+  call: mock_same(file_text(saved + "/data/guilds/400000000000000001.json", 0), "{\"new\":1}", "copy made before restoring")
+  call: mock_same(backup_restore(saved), "", "undo the restore")
+  call: mock_same(file_text("data/guilds/400000000000000001.json", 0), "{\"new\":1}", "undone")
+  call: mock_check(not file_exists("data/counting.json"), "undone removal")
+  return: 0
+
+fn test_backup_outside() -> int:
+  call: forget_backups()
+  call: use_fixture("storage_files", "{\"driver\":\"sqlite\",\"sqlite\":{\"path\":\"elsewhere/my.db\"}}")
+  call: store_add_warning(guild, "5", "6", "outside", "2026-01-02T03:04:05Z")
+  call: mock_same(backup_create("backups", 0), "", "backup with a database elsewhere")
+  set made: backup_made
+  call: store_clear_warnings(guild, "5")
+  call: store_close()
+  call: mock_same(backup_restore(made), "", "restore a database elsewhere")
+  call: store_open()
+  call: mock_check(json_size(store_warnings(guild, "5")) == 1, "database elsewhere is back")
+  # An empty machine needs no copy first.
+  call: clear_data()
+  call: file_remove("elsewhere/my.db")
+  set backup_made: ""
+  call: mock_same(backup_restore(made), "", "restore on an empty machine")
+  call: mock_same(backup_made, "", "nothing to copy first")
+  call: mock_check(file_exists(guild_path(guild)) and file_exists("elsewhere/my.db"), "restored on an empty machine")
+  return: 0
+
+fn refused(problem string, part string) -> int:
+  return: mock_check(contains(problem, part), "refusal " + part + ", got: " + problem)
+
+fn test_backup_refusals() -> int:
+  call: forget_backups()
+  call: use_fixture("storage_sqlite", "{\"driver\":\"sqlite\"}")
+  call: store_close()
+  call: refused(backup_create("data", 0), "inside data/")
+  call: refused(backup_create("./data/backups", 0), "inside data/")
+  call: mock_check(not file_exists("data/backups"), "nothing created")
+  call: refused(backup_create("backups/../data/x", 0), "inside data/")
+  call: refused(backup_create("config.json", 0), "cannot create")
+  call: refused(backup_restore("backups/none"), "is not a backup")
+  call: mock_same(backup_create("backups", 0), "", "backup")
+  set made: backup_made
+  set now: file_text(guild_path(guild), 0)
+  set manifest: file_text(made + "/backup.json", 0)
+  call: file_write(made + "/data/counting.json", "{}")
+  call: refused(backup_restore(made), "was changed or is damaged")
+  call: file_remove(made + "/data/counting.json")
+  call: refused(backup_restore(made), "is missing")
+  call: file_write(made + "/backup.json", text_replace(manifest, "data/counting.json", "data/../config.json"))
+  call: refused(backup_restore(made), "names a file outside data/")
+  call: mock_same(file_text(guild_path(guild), 0), now, "a refused restore changes nothing")
+  # A damaged database is not a backup, but is kept before a restore.
+  call: mock_same(backup_create("elsewhere", 0), "", "good backup")
+  set good: backup_made
+  set damaged: "SQLite format 3 but not really"
+  call: file_write("data/bot.db", damaged)
+  call: file_write("data/bot.db-journal", "unfinished")
+  call: refused(backup_create("backups", 0), "database data/bot.db")
+  call: file_write("data/bot.db-journal", "unfinished")
+  call: file_write("data/bot.db-wal", "log")
+  call: mock_same(find_file("backups", "partial"), "", "a failed backup leaves no files")
+  call: mock_same(backup_restore(good), "", "restore over a damaged database")
+  call: mock_same(file_text(backup_made + "/data/bot.db", 0), damaged, "damaged database is kept")
+  call: mock_same(file_text(backup_made + "/data/bot.db-journal", 0), "unfinished", "with its journal")
+  call: mock_same(file_text(backup_made + "/data/bot.db-wal", 0), "log", "with its log")
+  call: mock_check(not file_exists("data/bot.db-journal"), "old journal is not applied")
+  call: mock_same(store_open(), "", "database after the restore")
+  call: mock_check(json_size(store_warnings(guild, "200000000000000007")) == 2, "warnings after the restore")
+  return: 0
+
+# ---- giveaways ----
+
+fn test_pick() -> int:
+  set entrants: json_parse("[\"a\",\"b\",\"c\",\"d\",\"e\"]")
+  set wins: json_object()
+  set i: 0
+  while: i < 20000
+    set mark: pool_mark()
+    set chosen: giveaways_pick(entrants, 2)
+    set first: json_as_text(json_item(chosen, 0))
+    set second: json_as_text(json_item(chosen, 1))
+    if: json_size(chosen) != 2 or first == second
+      call: mock_check(0, "two different winners")
+    call: json_set_int(wins, first, json_number(wins, first) + 1)
+    call: json_set_int(wins, second, json_number(wins, second) + 1)
+    call: pool_release(mark)
+    set i: i + 1
+  set i: 0
+  while: i < 5
+    set count: json_number(wins, json_as_text(json_item(entrants, i)))
+    # 8000 expected, standard deviation 69.
+    call: mock_check(count > 7500 and count < 8500, "fair choice, got " + count)
+    set i: i + 1
+  call: mock_check(json_size(entrants) == 5, "entrants unchanged")
+  call: mock_check(json_size(giveaways_pick(entrants, 9)) == 5, "no more winners than entrants")
+  call: mock_same(json_write(giveaways_entrants(json_parse("{\"entrant_ids\":{\"1\":true,\"2\":false,\"3\":true}}")), 0), "[\"1\",\"3\"]", "only valid entries")
+  return: 0
+
+fn kept(typed string) -> string:
+  return: json_write(giveaways_kept(json_parse("{\"winners\":3,\"winner_ids\":[\"201\",\"202\",\"203\"]}"), typed), 0)
+
+fn test_kept() -> int:
+  call: mock_same(kept(""), "[]", "keep nobody")
+  call: mock_same(kept("<@202> <@!203>"), "[\"202\",\"203\"]", "keep mentions")
+  call: mock_same(kept("1,3"), "[\"201\",\"203\"]", "keep places")
+  call: mock_same(kept("201, 1 <@201>"), "[\"201\"]", "keep once")
+  call: mock_same(kept("4 0 -1 999 <@5> junk"), "[]", "keep only winners")
+  return: 0
+
+fn test_durations() -> int:
+  call: mock_check(giveaways_duration("10m") == 600.0, "10m")
+  call: mock_check(giveaways_duration(" 1H30m ") == 5400.0, "1h30m")
+  call: mock_check(giveaways_duration("1.5h") == 5400.0, "1.5h")
+  call: mock_check(giveaways_duration("7d") == 604800.0, "7d")
+  call: mock_check(giveaways_duration("500ms") == 0.5, "500ms")
+  set wrong: json_parse("[\"\",\"d\",\"10\",\"-1d\",\"1d2h\",\"abc\",\"éd\",\"106752d\",\"10 m\",\"99999999h\"]")
+  set i: 0
+  while: i < json_size(wrong)
+    call: mock_check(giveaways_duration(json_as_text(json_item(wrong, i))) == -1.0, "duration " + json_as_text(json_item(wrong, i)))
+    set i: i + 1
+  return: 0
+
+# The timer, a second timer and two commands all end the same giveaway.
+fn test_ended_once() -> int:
+  call: clear_data()
+  call: json_push(giveaways_all(guild), json_parse("{\"id\":\"50\",\"guild_id\":\"300000000000000001\",\"channel_id\":\"60\",\"message_id\":\"50\",\"prize\":\"P\",\"winners\":1,\"ends_at\":\"2020-01-01T00:00:00Z\",\"host_id\":\"1\",\"ended\":false,\"winner_ids\":null,\"entrant_ids\":{\"7\":true,\"8\":true}}"))
+  call: giveaways_online()
+  call: giveaways_online()
+  set i: 0
+  while: i < 4
+    call: ow_rt_spawn(native_callback("giveaways_finish_task"), guild + ":50")
+    set i: i + 1
+  call: mock_wait("^POST /channels/60/messages")
+  call: task_sleep(1500.0)
+  call: mock_check(mock_count("^POST /channels/60/messages") == 1, "winners announced once")
+  call: mock_check(mock_count("^PATCH /channels/60/messages/50") == 1, "closed once")
+  set saved: json_item(json_get(json_parse(file_text(guild_path(guild), 0)), "giveaways"), 0)
+  call: mock_check(json_flag(saved, "ended") and json_size(json_get(saved, "winner_ids")) == 1, "result saved")
+  return: 0
+
+# ---- role menus and GitHub ----
+
+fn test_menu_ids() -> int:
+  call: clear_data()
+  call: mock_same(roles_menu_free_id(guild), "menu1", "first menu")
+  call: json_push(roles_menus(guild), json_parse("{\"id\":\"menu1\"}"))
+  call: json_push(roles_menus(guild), json_parse("{\"id\":\"menu3\"}"))
+  call: mock_same(roles_menu_free_id(guild), "menu4", "an id in use is skipped")
+  return: 0
+
+fn test_github_text() -> int:
+  call: mock_same(github_cut("abc", 3), "abc", "short text")
+  call: mock_same(github_cut("abcd", 3), "abc…", "long text")
+  call: mock_same(github_cut("éé", 4), "éé", "bytes count")
+  call: mock_same(github_cut("ééé", 4), "éé…", "cut between characters")
+  return: 0
+
+fn run_tests() -> int:
+  call: test_guild_file()
+  call: use_fixture("storage_files", "{\"driver\":\"mongodb\"}")
+  call: test_store("200000000000000007")
+  call: use_fixture("storage_sqlite", "{\"driver\":\"sqlite\"}")
+  call: test_store("200000000000000007")
+  call: test_unreadable()
+  call: test_kill()
+  call: test_backup_round_trip()
+  call: test_backup_outside()
+  call: test_backup_refusals()
+  call: test_pick()
+  call: test_kept()
+  call: test_durations()
+  call: test_ended_once()
+  call: test_menu_ids()
+  call: test_github_text()
+  return: clear_data()
+
+main:
+  call: runtime_start()
+  if: json_size(process_args()) > 1
+    call: writer()
+  call: mock_start()
+  call: run_tests()
+  call: runtime_stop()
+  while: task_count() > 0
+    call: task_sleep(5.0)
+  if: mock_failures > 0
+    print: "failures: " + mock_failures
+    return: 1
+  print: "OREOBOT_STORAGE_PASS"
