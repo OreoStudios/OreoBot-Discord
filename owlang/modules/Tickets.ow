@@ -1,0 +1,552 @@
+import "TicketOverflow.ow"
+
+# Support tickets: the panel, its categories, and one private channel per ticket.
+
+# View, send, attach and read history; staff may also manage messages.
+global ticket_member_bits string: "101376"
+global ticket_staff_bits string: "109568"
+
+fn tickets_commands(commands ptr) -> int:
+  set ticket: discord_command(commands, "ticket", "Ticket system management", "8")
+  set sub: discord_option(ticket, 1, "setup", "Set up or update the ticket system (overrides config.json values)", 0)
+  call: discord_option(sub, 7, "channel", "Channel to post the ticket panel in", 1)
+  call: discord_option(sub, 3, "staff-roles", "Staff role ID(s), comma-separated", 1)
+  call: discord_option(sub, 7, "log-channel", "Channel for ticket logs", 0)
+  call: discord_option(sub, 7, "category", "Discord category for ticket channels", 0)
+  set sub: discord_option(ticket, 1, "addcategory", "Add a ticket category (in addition to config.json ones)", 0)
+  call: discord_option(sub, 3, "id", "Short identifier (e.g. sales)", 1)
+  call: discord_option(sub, 3, "name", "Display name", 1)
+  call: discord_option(sub, 3, "emoji", "Emoji (e.g. 🎫)", 1)
+  call: discord_option(sub, 3, "description", "Short description", 1)
+  set sub: discord_option(ticket, 1, "removecategory", "Remove a runtime-added ticket category", 0)
+  call: discord_option(sub, 3, "id", "Category ID to remove", 1)
+  set sub: discord_option(ticket, 1, "addsubcategory", "Add a subcategory under an existing category", 0)
+  call: discord_option(sub, 3, "category-id", "Parent category ID", 1)
+  call: discord_option(sub, 3, "id", "Subcategory ID", 1)
+  call: discord_option(sub, 3, "name", "Display name", 1)
+  call: discord_option(sub, 3, "emoji", "Emoji", 1)
+  call: discord_option(sub, 3, "description", "Short description", 1)
+  set sub: discord_option(ticket, 1, "removesubcategory", "Remove a subcategory", 0)
+  call: discord_option(sub, 3, "category-id", "Parent category ID", 1)
+  call: discord_option(sub, 3, "id", "Subcategory ID to remove", 1)
+  call: discord_option(ticket, 1, "panel", "Send or refresh the ticket panel", 0)
+  call: discord_option(ticket, 1, "list", "List all open tickets", 0)
+  call: discord_option(ticket, 1, "config", "Show the current ticket configuration", 0)
+  call: discord_command(commands, "close", "Close the current ticket", "")
+  set add: discord_command(commands, "add", "Add a user to the current ticket", "")
+  call: discord_option(add, 6, "user", "User to add", 1)
+  set remove: discord_command(commands, "remove", "Remove a user from the current ticket", "")
+  call: discord_option(remove, 6, "user", "User to remove", 1)
+  return: 0
+
+fn tickets_slash(name string, event ptr) -> int:
+  switch: name
+    case "ticket":
+      call: ticket_command(event)
+    case "close":
+      call: ticket_close_command(event)
+    case "add":
+      call: ticket_add_user(event)
+    case "remove":
+      call: ticket_remove_user(event)
+    default:
+      return: 0
+  return: 1
+
+fn ticket_command(event ptr) -> int:
+  switch: discord_subcommand(event)
+    case "setup":
+      return: ticket_setup(event)
+    case "addcategory":
+      return: ticket_add_category(event)
+    case "removecategory":
+      return: ticket_remove_category(event)
+    case "addsubcategory":
+      return: ticket_add_subcategory(event)
+    case "removesubcategory":
+      return: ticket_remove_subcategory(event)
+    case "panel":
+      return: ticket_panel(event)
+    case "list":
+      return: ticket_list(event)
+    case "config":
+      return: ticket_config(event)
+    default:
+      return: 0
+
+fn tickets_component(id string, event ptr) -> int:
+  switch: id
+    case "ticket_category_select":
+      call: ticket_category_select(event)
+    case "ticket_subcategory_select":
+      call: ticket_subcategory_select(event)
+    case "ticket_close_btn":
+      call: ticket_close_button(event)
+    case "ticket_close_confirm":
+      call: ticket_close_confirm(event)
+    case "ticket_close_cancel":
+      call: ticket_update_text(event, tr("ticket_close_cancelled"))
+    default:
+      return: 0
+  return: 1
+
+fn tickets_message(event ptr) -> int:
+  return: 0
+
+# ---- /ticket ----
+
+# Copies an option into a setting when the user filled it in.
+fn ticket_store_option(owner ptr, key string, event ptr, option string) -> int:
+  if: not discord_has_option(event, option)
+    return: 0
+  return: json_set_text(owner, key, discord_option_text(event, option, ""))
+
+fn ticket_setup(event ptr) -> int:
+  set state: ticket_state(guild_of(event))
+  call: ticket_store_option(state, "panel_channel_override", event, "channel")
+  call: ticket_store_option(state, "staff_roles_override", event, "staff-roles")
+  call: ticket_store_option(state, "log_channel_override", event, "log-channel")
+  call: ticket_store_option(state, "discord_category_override", event, "category")
+  call: guild_save(guild_of(event))
+  return: respond(event, tr("ticket_setup_done"), 1)
+
+# The id, name, emoji and description every category and subcategory has.
+fn ticket_entry(event ptr) -> ptr:
+  set entry: json_object()
+  call: json_set_text(entry, "id", discord_option_text(event, "id", ""))
+  call: json_set_text(entry, "name", discord_option_text(event, "name", ""))
+  call: json_set_text(entry, "emoji", discord_option_text(event, "emoji", ""))
+  call: json_set_text(entry, "description", discord_option_text(event, "description", ""))
+  return: entry
+
+fn ticket_add_category(event ptr) -> int:
+  set entry: ticket_entry(event)
+  call: json_set_text(entry, "staff_role", "")
+  call: json_set(entry, "subcategories", native_null())
+  call: json_push(child_array(ticket_state(guild_of(event)), "extra_categories"), entry)
+  call: guild_save(guild_of(event))
+  return: respond(event, tr2("ticket_category_added", "emoji", json_string(entry, "emoji"), "name", json_string(entry, "name")), 1)
+
+# Removes the first object with this id; returns 1 when there was one.
+fn ticket_remove_by_id(list ptr, id string) -> int:
+  set i: 0
+  while: i < json_size(list)
+    if: json_string(json_item(list, i), "id") == id
+      call: json_remove_at(list, i)
+      return: 1
+    set i: i + 1
+  return: 0
+
+fn ticket_remove_category(event ptr) -> int:
+  set id: discord_option_text(event, "id", "")
+  set found: ticket_remove_by_id(json_get(ticket_state(guild_of(event)), "extra_categories"), id)
+  call: guild_save(guild_of(event))
+  if: not found
+    return: respond(event, tr1("ticket_category_not_found_runtime", "id", id), 1)
+  return: respond(event, tr1("ticket_category_removed", "id", id), 1)
+
+fn ticket_add_subcategory(event ptr) -> int:
+  set parent: discord_option_text(event, "category-id", "")
+  set category: list_by(json_get(ticket_state(guild_of(event)), "extra_categories"), "id", parent)
+  if: category == native_null()
+    if: list_by(cfg("tickets.categories"), "id", parent) != native_null()
+      return: respond(event, tr1("ticket_category_config_only", "id", parent), 1)
+    return: respond(event, tr1("ticket_category_not_found", "id", parent), 1)
+  set entry: ticket_entry(event)
+  call: json_push(child_array(category, "subcategories"), entry)
+  call: guild_save(guild_of(event))
+  return: respond(event, tr3("ticket_subcategory_added", "emoji", json_string(entry, "emoji"), "name", json_string(entry, "name"), "parent", parent), 1)
+
+fn ticket_remove_subcategory(event ptr) -> int:
+  set id: discord_option_text(event, "id", "")
+  set category: list_by(json_get(ticket_state(guild_of(event)), "extra_categories"), "id", discord_option_text(event, "category-id", ""))
+  set found: ticket_remove_by_id(json_get(category, "subcategories"), id)
+  call: guild_save(guild_of(event))
+  if: not found
+    return: respond(event, tr("ticket_subcategory_not_found"), 1)
+  return: respond(event, tr1("ticket_subcategory_removed", "id", id), 1)
+
+# ---- panel ----
+
+# A configured emoji as Discord's object: "🎫", "<:name:id>" or "<a:name:id>".
+# native_null() for anything else, which Discord would refuse.
+fn ticket_component_emoji(text string) -> ptr:
+  set out: json_object()
+  set custom: json_item(regex_find("^(<a:|<:)?+([^:]*):([\\s\\S]+)>$", text, 1), 0)
+  if: custom != native_null()
+    call: json_set_text(out, "name", json_as_text(json_item(custom, 2)))
+    call: json_set_text(out, "id", json_as_text(json_item(custom, 3)))
+    if: json_as_text(json_item(custom, 1)) == "<a:"
+      call: json_set_bool(out, "animated", 1)
+    return: out
+  if: not regex_test("[^\\x00-\\x7f]", text)
+    return: native_null()
+  call: json_set_text(out, "name", text)
+  return: out
+
+# Adds a choice for a category, subcategory or service.
+fn ticket_menu_option(menu ptr, entry ptr, value string) -> int:
+  set option: discord_select_option(menu, json_string(entry, "name"), value, json_string(entry, "description"), "")
+  set emoji: ticket_component_emoji(json_string(entry, "emoji"))
+  if: emoji != native_null()
+    call: json_set(option, "emoji", emoji)
+  return: 0
+
+# "<emoji> <name>"
+fn ticket_label(entry ptr) -> string:
+  return: json_string(entry, "emoji") + " " + json_string(entry, "name")
+
+fn ticket_panel_text(categories ptr) -> string:
+  set text: tr("ticket_panel_description") + "\n\n"
+  set i: 0
+  while: i < json_size(categories)
+    set category: json_item(categories, i)
+    set text: text + json_string(category, "emoji") + " **" + json_string(category, "name") + "** — " + json_string(category, "description") + "\n"
+    set subs: json_get(category, "subcategories")
+    set k: 0
+    while: k < json_size(subs)
+      set text: text + "   ↳ " + ticket_label(json_item(subs, k)) + " — " + json_string(json_item(subs, k), "description") + "\n"
+      set k: k + 1
+    set text: text + "\n"
+    set i: i + 1
+  return: text
+
+fn ticket_panel(event ptr) -> int:
+  set guild: guild_of(event)
+  set channel: ticket_panel_channel(guild)
+  if: channel == ""
+    return: respond(event, tr("ticket_no_panel_channel"), 1)
+  set categories: ticket_categories(guild)
+  if: json_size(categories) == 0
+    return: respond(event, tr("ticket_no_categories"), 1)
+  set embed: discord_embed(tr("ticket_panel_title"), ticket_panel_text(categories), 5793266)
+  call: discord_embed_footer(embed, "Click the menu below to open a ticket")
+  set message: json_object()
+  call: discord_add_embed(message, embed)
+  set menu: discord_select(discord_row(message), 3, "ticket_category_select", "Select a category...")
+  set i: 0
+  while: i < json_size(categories)
+    call: ticket_menu_option(menu, json_item(categories, i), json_string(json_item(categories, i), "id"))
+    set i: i + 1
+  set sent: discord_send_message(channel, message)
+  if: not discord_ok(sent)
+    return: respond(event, tr1("ticket_panel_send_failed", "error", discord_error(sent)), 1)
+  set old: json_string(ticket_state(guild), "panel_message_id")
+  if: old != ""
+    call: discord_delete_message(channel, old)
+  call: json_set_text(ticket_state(guild), "panel_message_id", json_string(discord_data(sent), "id"))
+  call: guild_save(guild)
+  return: respond(event, tr("ticket_panel_posted"), 1)
+
+# ---- /ticket list and config ----
+
+fn ticket_list(event ptr) -> int:
+  set open: json_get(ticket_state(guild_of(event)), "open_tickets")
+  set ids: json_keys(open)
+  if: json_size(ids) == 0
+    return: respond(event, tr("ticket_no_open"), 1)
+  set text: "**Open Tickets** (" + json_size(ids) + "):\n"
+  set i: 0
+  while: i < json_size(ids)
+    set ticket: json_get(open, json_as_text(json_item(ids, i)))
+    set text: text + "• <#" + json_string(ticket, "channel_id") + "> — #" + json_number(ticket, "number") + " by " + mention(json_string(ticket, "user_id"))
+    set text: text + " [" + json_string(ticket, "category_id") + " / " + first_text(json_string(ticket, "sub_category"), "—") + "]\n"
+    set i: i + 1
+  return: respond(event, text, 1)
+
+fn ticket_true_false(value int) -> string:
+  if: value
+    return: "true"
+  return: "false"
+
+# "<title>: `<value>`" on its own line.
+fn ticket_setting_line(title string, value string) -> string:
+  return: title + ": `" + value + "`\n"
+
+fn ticket_config(event ptr) -> int:
+  set guild: guild_of(event)
+  set state: ticket_state(guild)
+  set category: ticket_discord_category(guild)
+  set text: "**Ticket System Configuration**\n\n__From config.json:__\n"
+  set text: text + ticket_setting_line("Enabled", ticket_true_false(cfg_flag("tickets.enabled")))
+  set text: text + ticket_setting_line("Panel Channel", cfg_text("tickets.panel_channel"))
+  set text: text + ticket_setting_line("Log Channel", cfg_text("tickets.log_channel"))
+  set text: text + ticket_setting_line("Staff Roles", cfg_text("tickets.staff_roles"))
+  set text: text + ticket_setting_line("Discord Category", cfg_text("tickets.discord_category"))
+  set text: text + ticket_setting_line("Max Open Per User", str(cfg_int("tickets.max_open_per_user")))
+  set text: text + ticket_setting_line("Config Categories", str(json_size(cfg("tickets.categories"))))
+  set text: text + "\n__Runtime Overrides:__\n"
+  set text: text + ticket_setting_line("Panel Channel", json_string(state, "panel_channel_override"))
+  set text: text + ticket_setting_line("Log Channel", json_string(state, "log_channel_override"))
+  set text: text + ticket_setting_line("Staff Roles", json_string(state, "staff_roles_override"))
+  set text: text + ticket_setting_line("Extra Categories", str(json_size(json_get(state, "extra_categories"))))
+  set text: text + ticket_setting_line("Discord Category Override", json_string(state, "discord_category_override"))
+  set text: text + "Active Discord Ticket Category: <#" + category + "> (`" + category + "`)\n"
+  set overflow: ticket_overflow_ids(guild, category)
+  set text: text + ticket_setting_line("Tracked Overflow Discord Categories", str(json_size(overflow)))
+  set i: 0
+  while: i < json_size(overflow)
+    set id: json_as_text(json_item(overflow, i))
+    set text: text + "  • <#" + id + "> (`" + id + "`)\n"
+    set i: i + 1
+  set text: text + ticket_setting_line("Open Tickets", str(json_size(json_get(state, "open_tickets"))))
+  return: respond(event, text + "\n__Effective (merged) Categories:__\n" + ticket_config_categories(ticket_categories(guild)), 1)
+
+fn ticket_config_categories(categories ptr) -> string:
+  set text: ""
+  set i: 0
+  while: i < json_size(categories)
+    set category: json_item(categories, i)
+    set text: text + "• " + json_string(category, "emoji") + " **" + json_string(category, "name") + "** (`" + json_string(category, "id") + "`)"
+    if: json_string(category, "staff_role") != ""
+      set text: text + " [staff: `" + json_string(category, "staff_role") + "`]"
+    set text: text + "\n"
+    set subs: json_get(category, "subcategories")
+    set k: 0
+    while: k < json_size(subs)
+      set text: text + "   ↳ " + ticket_label(json_item(subs, k)) + " (`" + json_string(json_item(subs, k), "id") + "`)\n"
+      set k: k + 1
+    set i: i + 1
+  return: text
+
+# ---- opening a ticket ----
+
+# First value chosen in a select menu, "" when there is none.
+fn ticket_selected_value(event ptr) -> string:
+  return: json_as_text(json_item(json_get(json_get(event, "data"), "values"), 0))
+
+fn ticket_category_select(event ptr) -> int:
+  if: json_size(json_get(json_get(event, "data"), "values")) == 0
+    return: 0
+  set id: ticket_selected_value(event)
+  set category: list_by(ticket_categories(guild_of(event)), "id", id)
+  if: category == native_null()
+    return: respond(event, tr("ticket_category_select_not_found"), 1)
+  set subs: json_get(category, "subcategories")
+  if: json_size(subs) == 0
+    return: ticket_create(event, id, "")
+  set message: discord_message(json_string(category, "emoji") + " **" + json_string(category, "name") + "** — Please select a more specific topic:")
+  set menu: discord_select(discord_row(message), 3, "ticket_subcategory_select", "Select a subcategory...")
+  set i: 0
+  while: i < json_size(subs)
+    call: ticket_menu_option(menu, json_item(subs, i), id + ":" + json_string(json_item(subs, i), "id"))
+    set i: i + 1
+  return: discord_ok(discord_respond(event, 4, discord_private(message, 1)))
+
+fn ticket_subcategory_select(event ptr) -> int:
+  if: json_size(json_get(json_get(event, "data"), "values")) == 0
+    return: 0
+  set value: ticket_selected_value(event)
+  set at: text_find(value, ":", 0)
+  if: at < 0
+    return: ticket_create(event, value, "")
+  return: ticket_create(event, text_sub(value, 0, at), text_sub(value, at + 1, -1))
+
+fn ticket_create(event ptr, category string, sub string) -> int:
+  # A new overflow category can take longer than the three seconds Discord
+  # waits for an answer, so acknowledge first.
+  if: not discord_ok(discord_defer(event, 1))
+    return: 0
+  if: not ticket_lock(guild_of(event))
+    return: 0
+  set result: followup(event, ticket_open(guild_of(event), actor_id(event), category, sub))
+  call: ticket_unlock(guild_of(event))
+  return: result
+
+fn ticket_open_count(guild string, user string) -> int:
+  set open: json_get(ticket_state(guild), "open_tickets")
+  set ids: json_keys(open)
+  set count: 0
+  set i: 0
+  while: i < json_size(ids)
+    if: json_string(json_get(open, json_as_text(json_item(ids, i))), "user_id") == user
+      set count: count + 1
+    set i: i + 1
+  return: count
+
+# The category's own staff, or the general staff when it has none.
+fn ticket_staff_for(guild string, category string) -> ptr:
+  set own: parse_role_ids(json_string(list_by(ticket_categories(guild), "id", category), "staff_role"))
+  if: json_size(own) > 0
+    return: own
+  return: ticket_staff_roles(guild)
+
+# kind: 0 role, 1 member
+fn ticket_permission_rule(rules ptr, id string, kind int, allow string, deny string) -> int:
+  set rule: json_object()
+  call: json_set_text(rule, "id", id)
+  call: json_set_int(rule, "type", kind)
+  call: json_set_text(rule, "deny", deny)
+  call: json_set_text(rule, "allow", allow)
+  return: json_push(rules, rule)
+
+# "<emoji> <category> → <emoji> <subcategory>"; ids that no longer exist stay ids.
+fn ticket_topic(guild string, category string, sub string) -> string:
+  set categories: ticket_categories(guild)
+  set name: category
+  set detail: ""
+  set i: 0
+  while: i < json_size(categories)
+    if: json_string(json_item(categories, i), "id") == category
+      set name: ticket_label(json_item(categories, i))
+      set found: list_by(json_get(json_item(categories, i), "subcategories"), "id", sub)
+      if: found != native_null()
+        set detail: " → " + ticket_label(found)
+    set i: i + 1
+  return: name + detail
+
+# Opens the ticket and returns what to tell the user. Needs the ticket lock.
+fn ticket_open(guild string, user string, category string, sub string) -> string:
+  set limit: cfg_int("tickets.max_open_per_user")
+  set count: ticket_open_count(guild, user)
+  if: count >= limit
+    return: tr2("ticket_max_open", "count", str(count), "max", str(limit))
+  set number: json_number(ticket_state(guild), "ticket_counter") + 1
+  set staff: ticket_staff_for(guild, category)
+  set topic: ticket_topic(guild, category, sub)
+  set rules: json_array()
+  call: ticket_permission_rule(rules, guild, 0, "0", "1024")
+  call: ticket_permission_rule(rules, user, 1, ticket_member_bits, "0")
+  set ping: mention(user)
+  set i: 0
+  while: i < json_size(staff)
+    call: ticket_permission_rule(rules, json_as_text(json_item(staff, i)), 0, ticket_staff_bits, "0")
+    set ping: ping + " | <@&" + json_as_text(json_item(staff, i)) + ">"
+    set i: i + 1
+  set made: ticket_create_channel(guild, ticket_discord_category(guild), "ticket-" + text_pad(number, 4), rules)
+  if: json_has(made, "error")
+    return: tr1("ticket_create_failed", "error", json_string(made, "error"))
+  set channel: json_string(made, "id")
+  set ticket: json_object()
+  call: json_set_text(ticket, "channel_id", channel)
+  call: json_set_text(ticket, "user_id", user)
+  call: json_set_text(ticket, "category_id", category)
+  call: json_set_text(ticket, "sub_category", sub)
+  call: json_set_int(ticket, "number", number)
+  call: json_set_text(ticket, "created_at", now_local())
+  call: json_set_int(ticket_state(guild), "ticket_counter", number)
+  call: json_set(json_get(ticket_state(guild), "open_tickets"), channel, ticket)
+  call: guild_save(guild)
+  call: ticket_welcome(channel, ping, tr1("ticket_welcome_title", "number", text_pad(number, 4)), tr2("ticket_welcome_body", "user_id", user, "category", topic))
+  return: tr1("ticket_created", "channel_id", channel)
+
+fn ticket_welcome(channel string, ping string, title string, body string) -> int:
+  set message: discord_message(ping)
+  set embed: discord_embed(title, body, 5763719)
+  call: discord_embed_now(embed)
+  call: discord_add_embed(message, embed)
+  call: discord_button(discord_row(message), 4, tr("ticket_close_btn_label"), "ticket_close_btn", "")
+  return: discord_ok(discord_send_message(channel, message))
+
+# ---- closing a ticket ----
+
+# A copy of the ticket in this channel, native_null() when there is none.
+fn ticket_here(event ptr) -> ptr:
+  return: json_copy(json_get(json_get(ticket_state(guild_of(event)), "open_tickets"), json_string(event, "channel_id")))
+
+# Replaces the text of a button's message and removes its buttons.
+fn ticket_update_text(event ptr, text string) -> int:
+  set message: discord_message(text)
+  call: json_set(message, "components", json_array())
+  return: discord_ok(discord_respond(event, 7, message))
+
+fn ticket_close_command(event ptr) -> int:
+  set ticket: ticket_here(event)
+  if: ticket == native_null()
+    return: respond(event, tr("ticket_not_ticket_channel"), 1)
+  call: respond(event, tr("ticket_closing"), 0)
+  return: ticket_close(event, ticket)
+
+fn ticket_close_button(event ptr) -> int:
+  if: ticket_here(event) == native_null()
+    return: respond(event, tr("ticket_not_ticket_channel"), 1)
+  set message: discord_message(tr("ticket_close_confirm_prompt"))
+  set row: discord_row(message)
+  call: discord_button(row, 4, tr("ticket_close_confirm_btn"), "ticket_close_confirm", "")
+  call: discord_button(row, 2, tr("ticket_close_cancel_btn"), "ticket_close_cancel", "")
+  return: discord_ok(discord_respond(event, 4, discord_private(message, 1)))
+
+fn ticket_close_confirm(event ptr) -> int:
+  set ticket: ticket_here(event)
+  if: ticket == native_null()
+    return: respond(event, tr("ticket_not_found"), 1)
+  call: discord_reply(event, "🔒 Closing ticket...", 0)
+  return: ticket_close(event, ticket)
+
+fn ticket_close(event ptr, ticket ptr) -> int:
+  set guild: guild_of(event)
+  set channel: json_string(event, "channel_id")
+  set transcript: ticket_transcript(channel)
+  set number: text_pad(json_number(ticket, "number"), 4)
+  if: ticket_log_channel(guild) != ""
+    set embed: discord_embed("Ticket #" + number + " Closed", "", 15548997)
+    call: discord_embed_field(embed, "Opened By", mention(json_string(ticket, "user_id")), 1)
+    call: discord_embed_field(embed, "Closed By", mention(actor_id(event)), 1)
+    # Discord refuses a message with an empty field, and the transcript with it.
+    call: discord_embed_field(embed, "Category", first_text(json_string(ticket, "category_id"), "—"), 1)
+    call: discord_embed_field(embed, "Subcategory", first_text(json_string(ticket, "sub_category"), "—"), 1)
+    call: discord_embed_field(embed, "Opened At", first_text(json_string(ticket, "created_at"), "—"), 1)
+    call: ticket_send_transcript(ticket_log_channel(guild), embed, "ticket-" + number + "-transcript.txt", transcript)
+  call: json_remove(json_get(ticket_state(guild), "open_tickets"), channel)
+  call: guild_save(guild)
+  call: task_sleep(3000.0)
+  return: discord_ok(discord_delete_channel(channel))
+
+fn ticket_send_transcript(channel string, embed ptr, name string, transcript string) -> int:
+  call: discord_embed_now(embed)
+  set message: json_object()
+  call: discord_add_embed(message, embed)
+  set files: json_array()
+  call: discord_file(files, name, "text/plain", blob_text(transcript))
+  set sent: discord_send_files(channel, message, files)
+  if: not discord_ok(sent)
+    call: log_line("ERROR", "could not log " + name + ": " + discord_error(sent))
+  return: discord_ok(sent)
+
+# The newest 100 messages of a ticket or commission, oldest first.
+fn ticket_transcript(channel string) -> string:
+  set text: "=== TICKET TRANSCRIPT ===\n\n"
+  set messages: discord_messages(channel, 100, "")
+  if: messages == native_null()
+    return: text + "(Failed to fetch messages)\n"
+  set i: json_size(messages) - 1
+  while: i >= 0
+    set message: json_item(messages, i)
+    set when: regex_replace("^(.{10})T(.{8}).*$", json_string(message, "timestamp"), "$1 $2")
+    set text: text + "[" + first_text(when, "0001-01-01 00:00:00") + "] " + json_string(json_get(message, "author"), "username") + ": " + json_string(message, "content") + "\n"
+    set files: json_get(message, "attachments")
+    set k: 0
+    while: k < json_size(files)
+      set text: text + "  📎 " + json_string(json_item(files, k), "url") + "\n"
+      set k: k + 1
+    set i: i - 1
+  return: text
+
+# ---- /add and /remove ----
+
+# True for the channel of an open ticket or commission.
+fn ticket_is_support_channel(guild string, channel string) -> int:
+  return: json_has(json_get(ticket_state(guild), "open_tickets"), channel) or json_has(json_get(commission_state(guild), "open_commissions"), channel)
+
+fn ticket_add_user(event ptr) -> int:
+  call: discord_defer(event, 1)
+  set channel: json_string(event, "channel_id")
+  if: not ticket_is_support_channel(guild_of(event), channel)
+    return: followup(event, tr("ticket_not_ticket_channel"))
+  set user: discord_option_text(event, "user", "")
+  # View, send and read history.
+  set done: discord_set_permission(channel, user, 1, "68608", "0")
+  if: not discord_ok(done)
+    return: followup(event, tr1("ticket_add_user_failed", "error", discord_error(done)))
+  return: followup(event, tr1("ticket_user_added", "user_id", user))
+
+fn ticket_remove_user(event ptr) -> int:
+  call: discord_defer(event, 1)
+  set channel: json_string(event, "channel_id")
+  if: not ticket_is_support_channel(guild_of(event), channel)
+    return: followup(event, tr("ticket_not_ticket_channel"))
+  set user: discord_option_text(event, "user", "")
+  set done: discord_remove_permission(channel, user)
+  if: not discord_ok(done)
+    return: followup(event, tr1("ticket_remove_user_failed", "error", discord_error(done)))
+  return: followup(event, tr1("ticket_user_removed", "user_id", user))

@@ -1,0 +1,9 @@
+# After a restart the open ticket, the counter and the panel are still known.
+slash ticket.list
+slash ticket.panel
+answer POST /guilds/300000000000000001/channels 200 {"id":"410000000000000005","name":"ticket-0005","type":0}
+select ticket_subcategory_select ["extra:a"]
+channel 410000000000000005
+slash close
+wait 4000
+slash ticket.config

@@ -1,0 +1,15 @@
+{
+  "discord": {
+    "token": "test-token",
+    "guild_id": "300000000000000001"
+  },
+  "tickets": {
+    "enabled": false,
+    "panel_channel": "400000000000000010",
+    "discord_category": "420000000000000001",
+    "max_open_per_user": 0
+  },
+  "database": {
+    "driver": "sqlite"
+  }
+}
