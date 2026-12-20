@@ -15,7 +15,7 @@ DIFFERENT at: music audio
   second: 
 DIFFERENT at: music audio
   first : 
-  second: AUDIO {"digest":"e52aec94a665e74609d5792638ffaff090d655023cf33121e80080800e80e359","frames":151,"plain":151} as= null
+  second: AUDIO {"digest":"exactly what ffmpeg made","frames":151,"plain":151} as= null
 DIFFERENT at: slash stop
   first : 
   second: GATEWAY 4 {"guild_id":"300000000000000001","self_deaf":true,"self_mute":true} as= null

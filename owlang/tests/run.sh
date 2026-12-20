@@ -26,11 +26,9 @@ fi
 socat OPENSSL-LISTEN:443,cert=$tls/all.pem,verify=0,fork,reuseaddr TCP:127.0.0.1:8099 2> /dev/null &
 proxy=$!
 trap 'kill $proxy' EXIT
-# ffmpeg's result depends on the processor's features; without them it is the same everywhere.
+# The music scenarios check the audio against what ffmpeg makes here: see ffmpeg.sh.
 if command -v ffmpeg > /dev/null; then
-  mkdir -p /tmp/parity-bin
-  printf '#!/bin/sh\nexec %s -cpuflags 0 "$@"\n' "$(command -v ffmpeg)" > /tmp/parity-bin/ffmpeg
-  chmod +x /tmp/parity-bin/ffmpeg
+  mkdir -p /tmp/parity-bin; cp "$here/ffmpeg.sh" /tmp/parity-bin/ffmpeg; chmod +x /tmp/parity-bin/ffmpeg
   export PATH=/tmp/parity-bin:$PATH
 fi
 # Debian's libmongoc is not built for ThreadSanitizer, so its own locks look like races.
@@ -39,7 +37,7 @@ sleep 0.3
 
 # play <program> <scenario directory> <result directory>
 play() {
-  rm -rf "$3"; mkdir -p "$3/run"
+  rm -rf "$3" /tmp/parity-encoded; mkdir -p "$3/run"
   [ ! -f "$2/setup.sh" ] || bash "$2/setup.sh" > "$3/setup.txt" 2>&1 || { cat "$3/setup.txt"; return 1; }
   cp "$2/config.json" "$here/../../lang.yml" "$3/run/"
   [ -d "$2/files" ] && cp -r "$2/files/." "$3/run/"

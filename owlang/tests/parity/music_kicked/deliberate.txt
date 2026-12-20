@@ -5,29 +5,29 @@ DIFFERENT at: music drop 4015
   first : VOICE 1 {"data":{"address":"127.0.0.1\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000","mode":"aead_aes256_gcm_rtpsize","port":"any"},"protocol":"udp"} as= null
   second: VOICE 1 {"data":{"address":"127.0.0.1","mode":"aead_aes256_gcm_rtpsize","port":"any"},"protocol":"udp"} as= null
 DIFFERENT at: music audio
-  first : AUDIO {"digest":"07be527cbacf6172bb128f1df3da117dcb00ffda536788932617b624e11d24a3","frames":179,"gaps":1,"plain":179,"reused":1} as= null
+  first : AUDIO {"digest":"ddd6b4c5d638a3d128b51b051ae4b06f8f8560df77b63f5737dc2c70625c85ff","frames":179,"gaps":1,"plain":179,"reused":1} as= null
   second: 
 DIFFERENT at: music audio
   first : 
-  second: AUDIO {"digest":"d155ccf7dd2c8b788a13d9967873736b361bf9e28146d859701bcde7ec7850a8","frames":601,"plain":601} as= null
+  second: AUDIO {"digest":"exactly what ffmpeg made","frames":601,"plain":601} as= null
 DIFFERENT at: music server
   first : VOICE 1 {"data":{"address":"127.0.0.1\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000","mode":"aead_aes256_gcm_rtpsize","port":"any"},"protocol":"udp"} as= null
   second: VOICE 1 {"data":{"address":"127.0.0.1","mode":"aead_aes256_gcm_rtpsize","port":"any"},"protocol":"udp"} as= null
 DIFFERENT at: music audio
-  first : AUDIO {"digest":"0c9bc7e5e3c7a7be7e45f30d8be49cc692c3fffa12f4e891daf60feb67806b2a","frames":178,"plain":178} as= null
+  first : AUDIO {"digest":"150b5547f0291f3180b465a159577beb44c13a49229b16bd28d6ff9761d07420","frames":178,"plain":178} as= null
   second: 
 DIFFERENT at: music audio
   first : 
-  second: AUDIO {"digest":"d155ccf7dd2c8b788a13d9967873736b361bf9e28146d859701bcde7ec7850a8","frames":601,"plain":601} as= null
+  second: AUDIO {"digest":"exactly what ffmpeg made","frames":601,"plain":601} as= null
 DIFFERENT at: music move 450000000000000002
   first : VOICE 1 {"data":{"address":"127.0.0.1\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000","mode":"aead_aes256_gcm_rtpsize","port":"any"},"protocol":"udp"} as= null
   second: VOICE 1 {"data":{"address":"127.0.0.1","mode":"aead_aes256_gcm_rtpsize","port":"any"},"protocol":"udp"} as= null
 DIFFERENT at: music audio
-  first : AUDIO {"digest":"0c9bc7e5e3c7a7be7e45f30d8be49cc692c3fffa12f4e891daf60feb67806b2a","frames":178,"plain":178} as= null
+  first : AUDIO {"digest":"150b5547f0291f3180b465a159577beb44c13a49229b16bd28d6ff9761d07420","frames":178,"plain":178} as= null
   second: 
 DIFFERENT at: music audio
   first : 
-  second: AUDIO {"digest":"d155ccf7dd2c8b788a13d9967873736b361bf9e28146d859701bcde7ec7850a8","frames":601,"plain":601} as= null
+  second: AUDIO {"digest":"exactly what ffmpeg made","frames":601,"plain":601} as= null
 DIFFERENT at: slash play {"query":"yt: twelve"}
   first : 
   second: GATEWAY 4 {"channel_id":"450000000000000001","guild_id":"300000000000000001"} as= null
@@ -41,11 +41,11 @@ DIFFERENT at: slash play {"query":"yt: twelve"}
   first : 
   second: VOICE 1 {"data":{"address":"127.0.0.1","mode":"aead_aes256_gcm_rtpsize","port":"any"},"protocol":"udp"} as= null
 DIFFERENT at: music audio
-  first : 
-  second: AUDIO {"digest":"d155ccf7dd2c8b788a13d9967873736b361bf9e28146d859701bcde7ec7850a8","frames":601,"plain":601} as= null
-DIFFERENT at: music audio
   first : AUDIO {"digest":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"} as= null
   second: 
+DIFFERENT at: music audio
+  first : 
+  second: AUDIO {"digest":"exactly what ffmpeg made","frames":601,"plain":601} as= null
 DIFFERENT at: music audio
   first : GATEWAY 4 {"guild_id":"300000000000000001","self_deaf":true,"self_mute":true} as= null
   second: 

@@ -39,7 +39,7 @@ Script verbs:
 | `music voice {"dave":1,"modes":["..."],"refuse":4006,"silent":true}` | how the mock voice server behaves from now on |
 | `music drop <code>`, `music server`, `music move <channel>`, `music kick` | the voice server closes the connection, the call moves to another server, someone moves or disconnects the bot |
 | `music commit`, `music epoch`, `music downgrade` | changes of the end-to-end encrypted group |
-| `music audio`, `music heard` | waits for the end of the audio and records its packets; records only whether there was any |
+| `music audio`, `music heard` | waits for the end of the audio and checks that it is exactly what ffmpeg makes of the same songs on this machine (`ffmpeg.sh`); records only whether there was any |
 | `music lavalink up`, `down`, `drop`, `forget`, `noresume`, `end <reason>` | the mock Lavalink server on port 2333; `answer GET lavalink/loadtracks 200 {...}` and `answer PATCH lavalink/player ...` (or `lavalink/track`) set its answers |
 | `shutdown` | stops the bot with SIGTERM, to record what it does then; the last step |
 | `before <line>` | does a line before the bot connects, for servers it needs at its start |

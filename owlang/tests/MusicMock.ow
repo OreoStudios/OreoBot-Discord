@@ -151,6 +151,20 @@ fn music_mock_tone(path string, frequency string, seconds string) -> int:
     print: "ERROR cannot make a tone"
   return: json_set_text(mock_files, path, file)
 
+# The checksum of what ffmpeg made since the last report: see ffmpeg.sh.
+fn music_mock_encoded() -> string:
+  set proc: proc_spawn(json_parse("[\"ffmpeg\",\"reference\"]"), 0, 1)
+  set out: ""
+  while: true
+    set part: proc_read(proc, 4096, 60000.0)
+    if: part == native_null()
+      break
+    if: blob_size(part) == 0
+      break
+    set out: out + blob_as_text(part)
+  call: proc_close(proc)
+  return: text_trim(out, "")
+
 # What arrived since the last report. Waits until the audio has ended: between
 # two songs ffmpeg tries for seven seconds to read on.
 fn music_mock_audio() -> int:
@@ -170,11 +184,15 @@ fn music_mock_audio() -> int:
     set name: json_as_text(json_item(names, i))
     call: json_set(shown, name, json_get(report, name))
     set i: i + 1
+  if: json_string(shown, "digest") == music_mock_encoded()
+    call: json_set_text(shown, "digest", "exactly what ffmpeg made")
   call: lava_mock_note("AUDIO", json_write(shown, 0))
   return: voice_peer_clear(mock_voice_peer)
 
 # For songs cut short at some moment: only whether there was sound.
 fn music_mock_heard() -> int:
+  # Cut short, so there is nothing to compare: the next check starts afresh.
+  call: music_mock_encoded()
   set report: voice_peer_report(mock_voice_peer)
   print: "HEARD " + json_write(report, 0)
   set shown: json_object()
