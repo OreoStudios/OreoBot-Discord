@@ -1,0 +1,103 @@
+import "Config.ow"
+
+# Translations from lang.yml.
+global lang_all ptr: native_null()
+global lang_active string: "en"
+
+fn lang_load(path string) -> int:
+  set lang_active: "en"
+  if: lang_all != native_null()
+    call: json_release(lang_all)
+  set lang_all: json_retain(json_object())
+  if: not file_exists(path)
+    call: log_line("WARN", "could not read lang file, using built-in texts path=" + path)
+    return: 0
+  set doc: yaml_parse(file_text(path, 0))
+  if: json_kind(doc) != "object"
+    call: log_line("ERROR", "failed to parse lang file path=" + path)
+    return: 0
+  call: json_release(lang_all)
+  set lang_all: json_retain(doc)
+  if: json_kind(json_get(doc, "active_language")) == "string" and json_string(doc, "active_language") != ""
+    set lang_active: json_string(doc, "active_language")
+  if: json_kind(json_get(doc, lang_active)) != "object"
+    call: log_line("WARN", "language " + lang_active + " not found in " + path + ", falling back to en")
+    set lang_active: "en"
+  call: log_line("INFO", "language loaded language=" + lang_active + " keys=" + json_size(json_get(doc, lang_active)))
+  return: 1
+
+# Codes of the languages in the file, sorted.
+fn lang_available() -> ptr:
+  set codes: json_array()
+  set names: json_keys(lang_all)
+  set i: 0
+  while: i < json_size(names)
+    set name: json_as_text(json_item(names, i))
+    if: json_kind(json_get(lang_all, name)) == "object" and json_size(json_get(lang_all, name)) > 0
+      set at: 0
+      set sorted: json_array()
+      set placed: 0
+      while: at < json_size(codes)
+        if: not placed and text_compare(name, json_as_text(json_item(codes, at))) < 0
+          call: json_push_text(sorted, name)
+          set placed: 1
+        call: json_push(sorted, json_item(codes, at))
+        set at: at + 1
+      if: not placed
+        call: json_push_text(sorted, name)
+      set codes: sorted
+    set i: i + 1
+  return: codes
+
+fn lang_built_in(code string, key string) -> string:
+  if: code == "fr"
+    switch: key
+      case "channel_rename_invalid":
+        return: "Le nom du salon ne peut pas être vide."
+      case "channel_rename_failed":
+        return: "Échec du renommage du salon : {error}"
+      case "channel_renamed":
+        return: "Salon renommé en `{name}`."
+      default:
+        return: ""
+  if: code == "en"
+    switch: key
+      case "channel_rename_invalid":
+        return: "The channel name cannot be empty."
+      case "channel_rename_failed":
+        return: "Failed to rename channel: {error}"
+      case "channel_renamed":
+        return: "Channel renamed to `{name}`."
+      default:
+        return: ""
+  return: ""
+
+fn lang_has(code string, key string) -> int:
+  return: json_kind(json_get(json_get(lang_all, code), key)) == "string"
+
+# Text in the active language; "{key}" when nobody translated it.
+fn tr(key string) -> string:
+  if: lang_has(lang_active, key)
+    return: json_string(json_get(lang_all, lang_active), key)
+  return: first_text(lang_built_in(lang_active, key), "{" + key + "}")
+
+# Text in a given language, then English, then built in.
+fn tr_in(code string, key string) -> string:
+  if: lang_has(code, key)
+    return: json_string(json_get(lang_all, code), key)
+  if: lang_has("en", key)
+    return: json_string(json_get(lang_all, "en"), key)
+  return: first_text(first_text(lang_built_in(code, key), lang_built_in("en", key)), "{" + key + "}")
+
+# Replaces {name}. Chain it: fill(fill(tr("x"), "a", a), "b", b)
+fn fill(text string, name string, value string) -> string:
+  return: text_replace(text, "{" + name + "}", value)
+
+fn tr1(key string, name string, value string) -> string:
+  return: fill(tr(key), name, value)
+
+fn tr2(key string, name string, value string, name2 string, value2 string) -> string:
+  return: fill(tr1(key, name, value), name2, value2)
+
+fn tr3(key string, name string, value string, name2 string, value2 string, name3 string, value3 string) -> string:
+  return: fill(tr2(key, name, value, name2, value2), name3, value3)

@@ -1,30 +1,65 @@
 name: OreoBot native OWLang
 on:
   push:
-    paths: ['owlang/**', '.github/workflows/owlang-native.yml']
+    branches: [main, owlang-rewrite]
   pull_request:
-    paths: ['owlang/**', '.github/workflows/owlang-native.yml']
+    paths: ['owlang/**', 'lang.yml', 'config.example.json', '.github/workflows/owlang-native.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   native:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container:
+      image: debian:trixie # its libcurl has WebSocket support
+      options: --security-opt seccomp=unconfined # for ThreadSanitizer
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: ['address,undefined', 'thread', '']
+    env:
+      SAN: ${{ matrix.sanitizer }}
+      OWLANG: ${{ github.workspace }}/.build/ow-lang
     steps:
+      - name: Install git
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git
       - uses: actions/checkout@v4
+      - name: Install the build packages
+        run: apt-get install -y --no-install-recommends $(cat owlang/packages.txt) socat openssl
+      - name: Read the pinned compiler version
+        id: pin
+        run: sed -n '/name. "owsystem"/,$s/.*commit. "\(.*\)"/commit=\1/p' owlang/dependencies.lock.yml >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           repository: OW-Programing-Language/ow-lang
-          ref: 672b276939a94ddf67057ab9922b7a2051433538
+          ref: ${{ steps.pin.outputs.commit }}
           path: .build/ow-lang
-      - uses: actions/setup-java@v4
+      - name: Build the compiler
+        run: |
+          for try in 1 2 3; do # Maven Central is sometimes unreachable
+            mvn -q -B -ntp -f "$OWLANG/pom.xml" -DskipTests package && exit 0
+            sleep 20
+          done
+          exit 1
+      - name: Build the bot
+        run: |
+          sh owlang/build.sh owlang/main.ow /tmp/oreobot
+      - name: Unit tests
+        run: |
+          for test in owlang/tests/*_test.ow; do
+            name=$(basename "$test" .ow)
+            sh owlang/build.sh "$test" "/tmp/$name"
+            mkdir -p "/tmp/run/$name"
+            (cd "/tmp/run/$name" && "/tmp/$name")
+          done
+      - name: Check that the build is reproducible
+        if: matrix.sanitizer == ''
+        run: |
+          sh owlang/build.sh owlang/main.ow /tmp/again/oreobot
+          cmp /tmp/oreobot /tmp/again/oreobot
+      - uses: actions/upload-artifact@v4
+        if: matrix.sanitizer == ''
         with:
-          distribution: temurin
-          java-version: '17'
-      - run: sudo apt-get update && sudo apt-get install -y clang pkg-config libyaml-dev libcurl4-openssl-dev libssl-dev libsqlite3-dev libjson-c-dev
-      - run: mvn -B -ntp -f .build/ow-lang/pom.xml -DskipTests package
-      - run: |
-          java -jar .build/ow-lang/target/OwIDE.jar deps install owlang
-          java -jar .build/ow-lang/target/OwIDE.jar llvm owlang/main.ow /tmp/oreobot.ll
-          clang -g -fsanitize=address,undefined /tmp/oreobot.ll .build/ow-lang/native-system/ow_system.c .build/ow-lang/native-system/ow_system_extra.c $(pkg-config --cflags --libs yaml-0.1 libcurl openssl sqlite3 json-c) -o /tmp/oreobot
-          /tmp/oreobot
+          name: oreobot-linux-amd64
+          path: /tmp/oreobot

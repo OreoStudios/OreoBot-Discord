@@ -1,0 +1,16 @@
+# Go to OWLang migration
+
+The OWLang bot in `owlang/` replaces the Go bot. It is written in OWLang, uses
+[OWCord](https://github.com/OW-Programing-Language/OWCord) for Discord and is
+compiled through LLVM to one native program. A JDK is needed to compile, never
+to run.
+
+A feature counts as ported when the OWLang bot and the original Go bot send the
+same requests and leave the same files and database rows for the same events
+(`owlang/tests`, run by CI under AddressSanitizer, UndefinedBehaviorSanitizer
+and ThreadSanitizer). Nothing has been run against the real Discord or payment
+services from CI.
+
+| Phase | Go source | OWLang | Upstream work | State |
+| --- | --- | --- | --- | --- |
+| 1 Foundation | `modules/config`, `modules/persistence`, `modules/localization`, `modules/shared` | `Config`, `Database`, `Lang`, `Common`, `build.sh` | [ow-lang#75](https://github.com/OW-Programing-Language/ow-lang/pull/75), [#76](https://github.com/OW-Programing-Language/ow-lang/pull/76), [#77](https://github.com/OW-Programing-Language/ow-lang/pull/77), [#78](https://github.com/OW-Programing-Language/ow-lang/pull/78) | unit tests pass |

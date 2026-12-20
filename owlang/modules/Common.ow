@@ -1,0 +1,187 @@
+import "Lang.ow"
+import "Database.ow"
+
+# Helpers every feature uses.
+
+# ---- answering ----
+
+fn respond(event ptr, content string, private int) -> int:
+  set sent: discord_reply(event, content, private)
+  if: not discord_ok(sent)
+    call: log_line("ERROR", "failed to respond: " + discord_error(sent))
+  return: discord_ok(sent)
+
+fn respond_embed(event ptr, embed ptr, private int) -> int:
+  return: discord_ok(discord_reply_embed(event, embed, private))
+
+# Private follow-up after a deferred answer.
+fn followup(event ptr, content string) -> int:
+  return: discord_ok(discord_followup_text(event, content, 1))
+
+# Sends a message that disappears again after some seconds.
+fn send_temp(channel string, content string, seconds int) -> int:
+  set sent: discord_data(discord_send_text(channel, content))
+  if: json_string(sent, "id") == ""
+    return: 0
+  return: delete_later(channel, json_string(sent, "id"), seconds)
+
+fn delete_later(channel string, message string, seconds int) -> int:
+  return: ow_rt_spawn(native_callback("delete_later_task"), channel + " " + message + " " + seconds)
+
+fn delete_later_task(unused int) -> int:
+  set parts: text_fields(task_payload())
+  call: task_sleep(1000.0 * json_as_float(json_float(text_to_float(json_as_text(json_item(parts, 2))))))
+  call: discord_delete_message(json_as_text(json_item(parts, 0)), json_as_text(json_item(parts, 1)))
+  return: 0
+
+# ---- people ----
+
+# Id of the member who used a command, or of a message's author.
+fn actor_id(event ptr) -> string:
+  if: json_has(event, "author")
+    return: json_string(json_get(event, "author"), "id")
+  return: json_string(discord_user(event), "id")
+
+fn guild_of(event ptr) -> string:
+  return: json_string(event, "guild_id")
+
+fn mention(user string) -> string:
+  return: "<@" + user + ">"
+
+# Roles of a guild keyed by id, from the cache or from Discord.
+fn guild_roles(guild string) -> ptr:
+  set known: json_get(discord_guild(guild), "roles")
+  if: json_size(known) > 0
+    return: known
+  return: discord_index(discord_fetch_roles(guild), "id")
+
+# True when the member holds a role with one of these names, ignoring case.
+fn has_role_named(guild string, member ptr, names ptr) -> int:
+  if: json_size(names) == 0 or member == native_null()
+    return: 0
+  set roles: guild_roles(guild)
+  set held: json_get(member, "roles")
+  set i: 0
+  while: i < json_size(held)
+    set name: text_lower(json_string(json_get(roles, json_as_text(json_item(held, i))), "name"))
+    set k: 0
+    while: k < json_size(names) and name != ""
+      if: text_lower(json_as_text(json_item(names, k))) == name
+        return: 1
+      set k: k + 1
+    set i: i + 1
+  return: 0
+
+# True when the member holds one of these role ids.
+fn has_role_id(member ptr, ids ptr) -> int:
+  set held: json_get(member, "roles")
+  set i: 0
+  while: i < json_size(held)
+    if: list_has(ids, json_as_text(json_item(held, i)))
+      return: 1
+    set i: i + 1
+  return: 0
+
+fn member_can(event ptr, bit string) -> int:
+  return: bits_has(json_string(json_get(event, "member"), "permissions"), bit)
+
+# For interactions, whose member carries its permissions.
+fn is_admin(event ptr) -> int:
+  return: member_can(event, "8") or has_role_named(guild_of(event), json_get(event, "member"), cfg("permissions.admin_roles"))
+
+fn is_moderator(event ptr) -> int:
+  return: is_admin(event) or member_can(event, "4") or has_role_named(guild_of(event), json_get(event, "member"), cfg("permissions.moderator_roles"))
+
+fn is_dj(event ptr) -> int:
+  return: is_moderator(event) or has_role_named(guild_of(event), json_get(event, "member"), cfg("permissions.dj_roles"))
+
+# ---- text ----
+
+# "#ff0000" or "ff0000"; 0 when it is not hexadecimal.
+fn parse_colour(text string) -> int:
+  set digits: text_lower(text)
+  if: text_find(digits, "#", 0) == 0
+    set digits: text_sub(digits, 1, -1)
+  if: not regex_test("^[0-9a-f]{1,7}$", digits)
+    return: 0
+  set value: 0
+  set i: 0
+  while: i < len(digits)
+    set value: value * 16 + text_find("0123456789abcdef", text_sub(digits, i, 1), 0)
+    set i: i + 1
+  return: value
+
+# Options typed as \n become line breaks.
+fn unescape_lines(text string) -> string:
+  return: text_replace(text, "\\n", "\n")
+
+# Local time as the Go bot writes it, for example 2024-05-01T12:00:00+02:00.
+fn now_local() -> string:
+  return: time_rfc3339(time_now(), "")
+
+fn now_utc() -> string:
+  return: time_rfc3339(time_now(), "UTC")
+
+fn starts_with(text string, part string) -> int:
+  return: text_sub(text, 0, text_size(part)) == part
+
+fn ends_with(text string, part string) -> int:
+  return: text_size(text) >= text_size(part) and text_sub(text, text_size(text) - text_size(part), -1) == part
+
+fn contains(text string, part string) -> int:
+  return: text_find(text, part, 0) >= 0
+
+# First match of a pattern: group 0 is the whole match. "" when nothing matches.
+fn match_group(pattern string, text string, group int) -> string:
+  return: json_as_text(json_item(json_item(regex_find(pattern, text, 1), 0), group))
+
+# ---- links ----
+
+fn find_urls(text string) -> ptr:
+  set out: json_array()
+  set hits: regex_find("(?i)\\b((?:https?://)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,24})(?::\\d{1,5})?(?:/[^\\s]*)?", text, 0)
+  set i: 0
+  while: i < json_size(hits)
+    call: json_push(out, json_item(json_item(hits, i), 0))
+    set i: i + 1
+  return: out
+
+# The first Discord invite in a text, "" when there is none.
+fn find_invite(text string) -> string:
+  return: match_group("(?i)(?:discord\\.gg|discord(?:app)?\\.com/invite)/\\S+", text, 0)
+
+# Lowercase host of a link or bare domain, without "www.".
+fn link_host(raw string) -> string:
+  set host: text_lower(text_trim(raw, ""))
+  set at: text_find(host, "://", 0)
+  if: at >= 0
+    set host: text_sub(host, at + 3, -1)
+  set host: regex_replace("[/?#].*$", host, "")
+  set at: text_find(host, "@", 0)
+  if: at >= 0
+    set host: text_sub(host, at + 1, -1)
+  set host: regex_replace(":.*$", host, "")
+  if: starts_with(host, "www.")
+    set host: text_sub(host, 4, -1)
+  return: text_trim(host, ".")
+
+# ---- attachments ----
+
+# Downloads a message's attachments (up to 8 MiB each) so a log can keep them.
+# Call before deleting the message: Discord drops the files soon after.
+fn archive_attachments(message ptr) -> ptr:
+  set files: json_array()
+  set listed: json_get(message, "attachments")
+  set options: json_parse("{\"timeout_ms\":20000,\"max_bytes\":8388608,\"redirects\":10}")
+  set i: 0
+  while: i < json_size(listed)
+    set item: json_item(listed, i)
+    if: json_string(item, "url") != "" and json_number(item, "size") <= 8388608
+      set got: http_request("GET", json_string(item, "url"), "", native_null(), options)
+      if: http_status(got) == 200 and blob_size(http_blob(got)) > 0
+        call: discord_file(files, attachment_name(json_string(item, "filename")), first_text(http_header(got, "content-type"), json_string(item, "content_type")), http_blob(got))
+    set i: i + 1
+  return: files
+
+fn attachment_name(name string) -> string:
+  return: first_text(regex_replace("^.*[/\\\\]", text_trim(name, ""), ""), "attachment")

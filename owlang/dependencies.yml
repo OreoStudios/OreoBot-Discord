@@ -3,11 +3,11 @@ repositories:
   - id: github
     url: https://github.com
 dependencies:
-  - name: owsystem
-    repository: github
-    path: OW-Programing-Language/ow-lang
-    version: 672b276939a94ddf67057ab9922b7a2051433538
   - name: owcord
     repository: github
     path: OW-Programing-Language/OWCord
-    version: main
+    version: 9a72d401d5d59066be1b7a5c4fb2c0419afc15f4
+  - name: owsystem
+    repository: github
+    path: OW-Programing-Language/ow-lang
+    version: 88ec149c14267e002b09ced7152e6991db108863
