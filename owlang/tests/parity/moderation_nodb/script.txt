@@ -1,0 +1,17 @@
+# Without a database only the guild file keeps warnings.
+event GUILD_CREATE {"id":"300000000000000001","name":"Test Server","owner_id":"200000000000000099","member_count":12,"roles":[{"id":"300000000000000001","name":"@everyone","permissions":"0"},{"id":"500000000000000010","name":"Boss","permissions":"0"},{"id":"500000000000000011","name":"Mods","permissions":"8192"},{"id":"500000000000000012","name":"Admins","permissions":"8"},{"id":"500000000000000013","name":"Trusted","permissions":"0"},{"id":"500000000000000014","name":"VIP {user}","permissions":"0"},{"id":"500000000000000015","name":"Bypass","permissions":"0"}],"channels":[{"id":"400000000000000001","type":0,"name":"general","permission_overwrites":[]},{"id":"400000000000000005","type":0,"name":"mods here","permission_overwrites":[{"id":"500000000000000016","type":0,"allow":"8192","deny":"0"},{"id":"200000000000000044","type":1,"allow":"8192","deny":"0"}]},{"id":"400000000000000006","type":0,"name":"no mods","permission_overwrites":[{"id":"500000000000000011","type":0,"allow":"0","deny":"8192"}]}],"members":[],"presences":[],"voice_states":[]}
+answer GET /users/200000000000000005 200 {"id":"200000000000000005","username":"user05","discriminator":"0","avatar":""}
+answer GET /users/200000000000000006 200 {"id":"200000000000000006","username":"user06","discriminator":"0","avatar":""}
+answer GET /users/200000000000000007 200 {"id":"200000000000000007","username":"user07","discriminator":"0","avatar":""}
+answer GET /users/200000000000000008 200 {"id":"200000000000000008","username":"user08","discriminator":"0","avatar":""}
+slash warn {"user":{"user":"200000000000000007"},"reason":"one"}
+slash warn {"user":{"user":"200000000000000007"},"reason":"two"}
+slash warnings {"user":{"user":"200000000000000007"}}
+slash mute {"user":{"user":"200000000000000007"},"duration":"1h","reason":"r"}
+slash unmute {"user":{"user":"200000000000000007"}}
+slash clearwarnings {"user":{"user":"200000000000000005"}}
+slash warn {"user":{"user":"200000000000000005"},"reason":"x"}
+slash clearwarnings {"user":{"user":"200000000000000005"}}
+slash warnings {"user":{"user":"200000000000000005"}}
+answer GET /guilds/300000000000000001/members/200000000000000007 200 {"user":{"id":"200000000000000007","username":"user07"},"roles":[]}
+slash userinfo {"user":{"user":"200000000000000007"}}

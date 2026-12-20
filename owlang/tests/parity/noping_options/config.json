@@ -1,0 +1,1 @@
+{"discord":{"token":"test-token","guild_id":"300000000000000001"},"permissions":{"admin_roles":["Boss"],"moderator_roles":[],"dj_roles":[]},"moderation":{},"database":{"driver":"sqlite"},"no_ping":{"enabled":true,"protected_roles":["500000000000000014"],"message":"{user} no {role}, {user}"}}

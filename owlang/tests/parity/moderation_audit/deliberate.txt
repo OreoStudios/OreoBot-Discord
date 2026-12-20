@@ -1,0 +1,63 @@
+DIFFERENT at: slash ban {"user":{"user":"200000000000000007"}}
+  first : 
+  second: PUT /guilds/300000000000000001/bans/200000000000000007  reason=No reason provided
+DIFFERENT at: slash ban {"user":{"user":"200000000000000007"}}
+  first : PUT /guilds/300000000000000001/bans/200000000000000007?reason=No reason provided 
+  second: 
+DIFFERENT at: slash ban {"user":{"user":"200000000000000007"},"reason":"raid & é","days":3}
+  first : 
+  second: PUT /guilds/300000000000000001/bans/200000000000000007 {"delete_message_seconds":259200} reason=raid & é
+DIFFERENT at: slash ban {"user":{"user":"200000000000000007"},"reason":"raid & é","days":3}
+  first : PUT /guilds/300000000000000001/bans/200000000000000007?delete_message_days=3&reason=raid & é 
+  second: 
+DIFFERENT at: slash ban {"user":{"user":"200000000000000007"},"days":9}
+  first : 
+  second: PUT /guilds/300000000000000001/bans/200000000000000007 {"delete_message_seconds":604800} reason=No reason provided
+DIFFERENT at: slash ban {"user":{"user":"200000000000000007"},"days":9}
+  first : PUT /guilds/300000000000000001/bans/200000000000000007?delete_message_days=7&reason=No reason provided 
+  second: 
+DIFFERENT at: slash ban {"user":{"user":"200000000000000007"},"days":-2}
+  first : 
+  second: PUT /guilds/300000000000000001/bans/200000000000000007  reason=No reason provided
+DIFFERENT at: slash ban {"user":{"user":"200000000000000007"},"days":-2}
+  first : PUT /guilds/300000000000000001/bans/200000000000000007?reason=No reason provided 
+  second: 
+DIFFERENT at: slash ban {"user":{"user":"200000000000000008"}}
+  first : 
+  second: PUT /guilds/300000000000000001/bans/200000000000000008  reason=No reason provided
+DIFFERENT at: slash ban {"user":{"user":"200000000000000008"}}
+  first : PUT /guilds/300000000000000001/bans/200000000000000008?reason=No reason provided 
+  second: 
+DIFFERENT at: slash kick {"user":{"user":"200000000000000007"}}
+  first : 
+  second: DELETE /guilds/300000000000000001/members/200000000000000007  reason=No reason provided
+DIFFERENT at: slash kick {"user":{"user":"200000000000000007"}}
+  first : DELETE /guilds/300000000000000001/members/200000000000000007?reason=No reason provided 
+  second: 
+DIFFERENT at: slash kick {"user":{"user":"200000000000000007"},"reason":"bye now"}
+  first : 
+  second: DELETE /guilds/300000000000000001/members/200000000000000007  reason=bye now
+DIFFERENT at: slash kick {"user":{"user":"200000000000000007"},"reason":"bye now"}
+  first : DELETE /guilds/300000000000000001/members/200000000000000007?reason=bye now 
+  second: 
+DIFFERENT at: slash kick {"user":{"user":"200000000000000008"}}
+  first : 
+  second: DELETE /guilds/300000000000000001/members/200000000000000008  reason=No reason provided
+DIFFERENT at: slash kick {"user":{"user":"200000000000000008"}}
+  first : DELETE /guilds/300000000000000001/members/200000000000000008?reason=No reason provided 
+  second: 
+DIFFERENT at: slash lock
+  first : PUT /channels/400000000000000001/permissions/300000000000000001 {"allow":"0","deny":"2048","id":"300000000000000001"}
+  second: PUT /channels/400000000000000001/permissions/300000000000000001 {"allow":"64","deny":"3072","id":"300000000000000001"}
+DIFFERENT at: slash unlock
+  first : PUT /channels/400000000000000001/permissions/300000000000000001 {"allow":"2048","deny":"0","id":"300000000000000001"}
+  second: PUT /channels/400000000000000001/permissions/300000000000000001 {"allow":"2112","deny":"1024","id":"300000000000000001"}
+DIFFERENT at: slash unban {"user-id":"../../../channels/400000000000000001"}
+  first : DELETE /guilds/300000000000000001/bans/../../../channels/400000000000000001 
+  second: 
+DIFFERENT at: slash unban {"user-id":"../../../channels/400000000000000001"}
+  first : POST /interactions/500000000000000011/token11/callback {"data":{"content":"✅ User `../../../channels/400000000000000001` has been unbanned. Reason: No reason provided"},"type":4}
+  second: POST /interactions/500000000000000011/token11/callback {"data":{"content":"❌ Failed to unban: `../../../channels/400000000000000001` is not a user ID","flags":64},"type":4}
+DIFFERENT at: slash warn {"user":{"user":"200000000000000007"},"reason":"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"}
+  first : éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé
+  second: ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé�..."}],"timestamp":"<time>","title":"Moderation —

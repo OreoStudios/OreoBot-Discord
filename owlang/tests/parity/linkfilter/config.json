@@ -1,0 +1,1 @@
+{"discord":{"token":"test-token","guild_id":"300000000000000001"},"permissions":{"admin_roles":["Boss"],"moderator_roles":[],"dj_roles":[]},"moderation":{"mod_log_channel":"400000000000000009"},"database":{"driver":"sqlite"},"link_filter":{"enabled":true,"allowed_roles":[" 500000000000000013 "],"whitelist_domains":["https://www.GitHub.com/","youtube.com","discord.com"]}}
