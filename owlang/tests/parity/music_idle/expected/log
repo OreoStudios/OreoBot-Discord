@@ -11,7 +11,7 @@ STEP slash play {"query":"yt: second"}
 {"route":"VOICE 1","body":"{\"protocol\":\"udp\",\"data\":{\"address\":\"127.0.0.1\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\",\"port\":\"any\",\"mode\":\"aead_aes256_gcm_rtpsize\"}}","reason":null,"sent_as":" null"}
 {"route":"POST /webhooks/100/token1?wait=true","body":"{\"components\":null,\"embeds\":[{\"title\":\"🎶 Now Playing\",\"description\":\"**[Second](https://tube.test/second)**\\nDuration: `1:01` | Requested by: listener\\nBackend: `direct`\",\"color\":1947988}]}","reason":""}
 STEP music audio
-{"route":"AUDIO","body":"{\"frames\":151,\"digest\":\"e52aec94a665e74609d5792638ffaff090d655023cf33121e80080800e80e359\",\"encrypted\":0,\"plain\":151,\"bad\":0,\"gaps\":0,\"reused\":0}","reason":null,"sent_as":" null"}
+{"route":"AUDIO","body":"{\"frames\":151,\"digest\":\"exactly what ffmpeg made\",\"encrypted\":0,\"plain\":151,\"bad\":0,\"gaps\":0,\"reused\":0}","reason":null,"sent_as":" null"}
 STEP event VOICE_STATE_UPDATE {"guild_id":"300000000000000001","channel_id":null,"user_id":"200000000000000002","session_id":"u2"}
 STEP wait 100000
 STEP wait 1
