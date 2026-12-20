@@ -45,6 +45,7 @@ jobs:
       - name: Build the bot
         run: |
           sh owlang/build.sh owlang/main.ow /tmp/oreobot
+          sh owlang/build.sh owlang/tests/parity.ow /tmp/parity
       - name: Unit tests
         run: |
           for test in owlang/tests/*_test.ow; do
@@ -58,6 +59,10 @@ jobs:
         run: |
           sh owlang/build.sh owlang/main.ow /tmp/again/oreobot
           cmp /tmp/oreobot /tmp/again/oreobot
+      - name: Compare with the Go bot
+        run: owlang/tests/run.sh /tmp/oreobot /tmp/parity
+      - name: Options, exit codes and shutdown
+        run: owlang/tests/cli.sh /tmp/oreobot /tmp/parity
       - uses: actions/upload-artifact@v4
         if: matrix.sanitizer == ''
         with:

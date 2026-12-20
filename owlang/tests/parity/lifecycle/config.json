@@ -1,0 +1,49 @@
+{
+  "discord": {
+    "token": "test-token",
+    "guild_id": "300000000000000001"
+  },
+  "permissions": {
+    "admin_roles": [
+      "Boss"
+    ],
+    "moderator_roles": [
+      "Helper"
+    ],
+    "dj_roles": []
+  },
+  "moderation": {
+    "mod_log_channel": "400000000000000009"
+  },
+  "verify": {
+    "products": [
+      {
+        "name": "ModeledNPCs",
+        "role_id": "500000000000000001"
+      },
+      {
+        "name": "Essentials",
+        "role_id": "500000000000000002"
+      }
+    ]
+  },
+  "custom_commands": [
+    {
+      "name": "IP",
+      "message": "{user} {username} {server} {member_count}",
+      "ephemeral": true
+    },
+    {
+      "name": "bad",
+      "message": ""
+    },
+    {
+      "name": "site",
+      "description": "Our site",
+      "message": "https://example.com"
+    }
+  ],
+  "database": {
+    "driver": "sqlite"
+  }
+}

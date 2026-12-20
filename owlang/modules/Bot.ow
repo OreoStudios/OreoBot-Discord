@@ -1,0 +1,85 @@
+import "Utility.ow"
+
+# Connects Discord events to the features. Each handler below runs as its own
+# task, so a slow request never holds up the next event.
+
+# Same order as the Go bot, so Discord shows no change.
+fn bot_commands() -> ptr:
+  set commands: json_array()
+  call: utility_commands(commands)
+  call: verify_commands(commands)
+  call: custom_commands(commands)
+  return: commands
+
+# Every *_slash, *_component, *_modal and *_typing function returns 1 when the
+# name was its own.
+fn bot_slash(event ptr) -> int:
+  set name: json_string(json_get(event, "data"), "name")
+  switch: name
+    case "say":
+      return: utility_say(event)
+    case "embed":
+      return: utility_embed(event)
+    case "renamechannel":
+      return: utility_rename(event)
+    case "verify":
+      return: verify_run(event)
+    default:
+      if: custom_run(name, event)
+        return: 1
+  return: log_line("WARN", "unknown command name=" + name)
+
+fn bot_component(event ptr) -> int:
+  set id: discord_custom_id(event)
+  call: log_line("WARN", "unknown component custom_id=" + id)
+  return: respond(event, "⚠️ This button is no longer valid. Please use the latest panel.", 1)
+
+fn bot_modal(event ptr) -> int:
+  set id: discord_custom_id(event)
+  return: log_line("WARN", "unknown modal custom_id=" + id)
+
+fn bot_typing(event ptr) -> int:
+  set name: json_string(json_get(event, "data"), "name")
+  if: name == "verify"
+    return: verify_typing(event)
+  return: 0
+
+# ---- event handlers ----
+
+fn on_interaction(unused int) -> int:
+  set event: discord_event()
+  if: guild_of(event) == ""
+    return: 0
+  switch: json_number(event, "type")
+    case 2:
+      return: bot_slash(event)
+    case 3:
+      return: bot_component(event)
+    case 4:
+      return: bot_typing(event)
+    case 5:
+      return: bot_modal(event)
+    default:
+      return: 0
+
+# One task per feature: none of them waits for another, as in the Go bot.
+fn on_message(unused int) -> int:
+  return: 0
+
+fn on_member_join(unused int) -> int:
+  return: 0
+
+# Call once, after the configuration and storage are loaded and before the
+# gateway connects.
+fn bot_register() -> int:
+  call: ow_rt_on("INTERACTION_CREATE", native_callback("on_interaction"))
+  call: ow_rt_on("MESSAGE_CREATE", native_callback("on_message"))
+  call: ow_rt_on("GUILD_MEMBER_ADD", native_callback("on_member_join"))
+  return: 0
+
+# Work that needs the gateway: restored timers, pollers, web servers.
+fn bot_online() -> int:
+  return: 0
+
+fn bot_offline() -> int:
+  return: 0
