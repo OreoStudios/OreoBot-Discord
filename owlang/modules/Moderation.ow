@@ -1,0 +1,393 @@
+import "Minecraft.ow"
+
+# Moderation commands, the moderation log and stored cases.
+
+fn moderation_commands(commands ptr) -> int:
+  set ban: discord_command(commands, "ban", "Ban a member from the server", "4")
+  call: discord_option(ban, 6, "user", "User to ban", 1)
+  call: discord_option(ban, 3, "reason", "Reason for ban", 0)
+  call: discord_option(ban, 4, "days", "Days of messages to delete (0-7)", 0)
+  set unban: discord_command(commands, "unban", "Unban a user from the server", "4")
+  call: discord_option(unban, 3, "user-id", "User ID to unban", 1)
+  call: discord_option(unban, 3, "reason", "Reason for unban", 0)
+  set kick: discord_command(commands, "kick", "Kick a member from the server", "4")
+  call: discord_option(kick, 6, "user", "User to kick", 1)
+  call: discord_option(kick, 3, "reason", "Reason for kick", 0)
+  set mute: discord_command(commands, "mute", "Timeout (mute) a member", "4")
+  call: discord_option(mute, 6, "user", "User to mute", 1)
+  call: discord_option(mute, 3, "duration", "Duration (e.g. 10m, 1h, 1d)", 1)
+  call: discord_option(mute, 3, "reason", "Reason for mute", 0)
+  set unmute: discord_command(commands, "unmute", "Remove timeout from a member", "4")
+  call: discord_option(unmute, 6, "user", "User to unmute", 1)
+  set warn: discord_command(commands, "warn", "Issue a warning to a member", "4")
+  call: discord_option(warn, 6, "user", "User to warn", 1)
+  call: discord_option(warn, 3, "reason", "Reason for warning", 1)
+  set warnings: discord_command(commands, "warnings", "View warnings for a member", "4")
+  call: discord_option(warnings, 6, "user", "User to check", 1)
+  set forget: discord_command(commands, "clearwarnings", "Clear all warnings for a member", "4")
+  call: discord_option(forget, 6, "user", "User to clear warnings for", 1)
+  set purge: discord_command(commands, "purge", "Delete a number of messages from the channel", "4")
+  call: discord_option(purge, 4, "count", "Number of messages to delete (1-100)", 1)
+  call: discord_option(purge, 6, "user", "Only delete messages from this user", 0)
+  set clear: discord_command(commands, "clear", "Clear a number of messages from the channel", "4")
+  call: discord_option(clear, 4, "count", "Number of messages to delete (1-100)", 1)
+  set slow: discord_command(commands, "slowmode", "Set slowmode delay for the current channel", "4")
+  call: discord_option(slow, 4, "seconds", "Slowmode delay in seconds (0 to disable)", 1)
+  call: discord_command(commands, "lock", "Lock the current channel (prevent @everyone from sending messages)", "4")
+  call: discord_command(commands, "unlock", "Unlock the current channel", "4")
+  set log: discord_command(commands, "modlog", "Set the moderation log channel", "8")
+  call: discord_option(log, 7, "channel", "Channel for mod logs", 1)
+  set info: discord_command(commands, "userinfo", "Show information about a user", "4")
+  call: discord_option(info, 6, "user", "User to inspect", 0)
+  return: 0
+
+fn moderation_slash(name string, event ptr) -> int:
+  switch: name
+    case "ban":
+      call: moderation_ban(event)
+    case "unban":
+      call: moderation_unban(event)
+    case "kick":
+      call: moderation_kick(event)
+    case "mute":
+      call: moderation_mute(event)
+    case "unmute":
+      call: moderation_unmute(event)
+    case "warn":
+      call: moderation_warn(event)
+    case "warnings":
+      call: moderation_warnings(event)
+    case "clearwarnings":
+      call: moderation_clear_warnings(event)
+    case "purge":
+      call: moderation_purge(event)
+    case "clear":
+      call: moderation_purge(event)
+    case "slowmode":
+      call: moderation_slowmode(event)
+    case "lock":
+      call: moderation_lock(event)
+    case "unlock":
+      call: moderation_unlock(event)
+    case "modlog":
+      call: moderation_set_log(event)
+    case "userinfo":
+      call: moderation_userinfo(event)
+    default:
+      return: 0
+  return: 1
+
+# ---- helpers ----
+
+fn moderation_target(event ptr) -> ptr:
+  set id: discord_option_text(event, "user", "")
+  set user: discord_resolved(event, "users", id)
+  if: user != native_null()
+    return: user
+  set user: json_object()
+  call: json_set_text(user, "id", id)
+  return: user
+
+fn moderation_reason(event ptr) -> string:
+  return: discord_option_text(event, "reason", "No reason provided")
+
+# Discord refuses audit log reasons over 512 characters.
+fn moderation_audit(reason string) -> string:
+  return: text_sub_runes(reason, 0, 512)
+
+# Seconds in "90s", "1h30m", "1.5h" or "7d"; -1.0 when it is not a duration.
+fn moderation_duration(typed string) -> float:
+  set text: text_lower(text_trim(typed, ""))
+  if: regex_test("^[+-]?\\d+d\\z", text)
+    return: text_to_float(text_sub(text, 0, text_size(text) - 1)) * 86400.0
+  if: text == "0"
+    return: 0.0
+  if: not regex_test("^[+-]?(?:(?:\\d+\\.?\\d*|\\.\\d+)(?:ns|us|µs|μs|ms|s|m|h))+\\z", text)
+    return: -1.0
+  set parts: regex_find("(\\d+\\.?\\d*|\\.\\d+)(ns|us|µs|μs|ms|s|m|h)", text, 0)
+  set total: 0.0
+  set i: 0
+  while: i < json_size(parts)
+    set total: total + text_to_float(json_as_text(json_item(json_item(parts, i), 1))) * moderation_unit(json_as_text(json_item(json_item(parts, i), 2)))
+    set i: i + 1
+  # The Go bot counts nanoseconds in 64 bits and refuses anything longer.
+  if: starts_with(text, "-") or total > 9223372036.0
+    return: -1.0
+  return: total
+
+fn moderation_unit(name string) -> float:
+  switch: name
+    case "h":
+      return: 3600.0
+    case "m":
+      return: 60.0
+    case "s":
+      return: 1.0
+    case "ms":
+      return: 0.001
+    case "ns":
+      return: 0.000000001
+    default:
+      return: 0.000001
+
+# Whole seconds of a time as text: too large for an int after 2038.
+fn moderation_seconds(when float) -> string:
+  return: json_as_text(json_item(text_split(text_fixed(when, 6), "."), 0))
+
+# ---- moderation log ----
+
+fn moderation_person(user ptr) -> string:
+  return: json_string(user, "username") + " (`" + json_string(user, "id") + "`)"
+
+fn moderation_log(event ptr, action string, target ptr, reason string, duration string) -> int:
+  set guild: guild_of(event)
+  set moderator: discord_user(event)
+  if: store_ready()
+    call: store_add_case(guild, json_string(target, "id"), json_string(moderator, "id"), action, reason, duration, now_local())
+  set channel: mod_log_channel(guild)
+  if: channel == ""
+    return: 0
+  set embed: discord_embed(tr1("modlog_embed_title", "action", action), "", 15548997)
+  call: discord_embed_field(embed, tr("modlog_user_field"), moderation_person(target), 1)
+  call: discord_embed_field(embed, tr("modlog_mod_field"), moderation_person(moderator), 1)
+  if: reason != ""
+    call: discord_embed_field(embed, tr("modlog_reason_field"), embed_clip(reason), 0)
+  if: duration != ""
+    call: discord_embed_field(embed, tr("modlog_duration_field"), duration, 1)
+  call: discord_embed_now(embed)
+  return: discord_ok(discord_send_embed(channel, embed))
+
+# ---- bans, kicks, timeouts ----
+
+fn moderation_ban(event ptr) -> int:
+  set target: moderation_target(event)
+  set reason: moderation_reason(event)
+  set days: discord_option_int(event, "days", 0)
+  if: days > 7
+    set days: 7
+  if: days < 0
+    set days: 0
+  set done: discord_ban(guild_of(event), json_string(target, "id"), moderation_audit(reason), days * 86400)
+  if: not discord_ok(done)
+    return: respond(event, tr1("mod_ban_failed", "error", discord_error(done)), 1)
+  call: respond(event, tr2("mod_ban_success", "user", json_string(target, "username"), "reason", reason), 0)
+  return: moderation_log(event, "Ban", target, reason, "")
+
+fn moderation_unban(event ptr) -> int:
+  set user: discord_option_text(event, "user-id", "")
+  # The id becomes part of a request path: "../../channels/1" must not reach it.
+  if: not regex_test("^\\d{1,20}\\z", user)
+    return: respond(event, tr1("mod_unban_failed", "error", "`" + user + "` is not a user ID"), 1)
+  set done: discord_unban(guild_of(event), user)
+  if: not discord_ok(done)
+    return: respond(event, tr1("mod_unban_failed", "error", discord_error(done)), 1)
+  return: respond(event, tr2("mod_unban_success", "user_id", user, "reason", moderation_reason(event)), 0)
+
+fn moderation_kick(event ptr) -> int:
+  set target: moderation_target(event)
+  set reason: moderation_reason(event)
+  set done: discord_kick(guild_of(event), json_string(target, "id"), moderation_audit(reason))
+  if: not discord_ok(done)
+    return: respond(event, tr1("mod_kick_failed", "error", discord_error(done)), 1)
+  call: respond(event, tr2("mod_kick_success", "user", json_string(target, "username"), "reason", reason), 0)
+  return: moderation_log(event, "Kick", target, reason, "")
+
+fn moderation_mute(event ptr) -> int:
+  set target: moderation_target(event)
+  set typed: discord_option_text(event, "duration", "")
+  set reason: moderation_reason(event)
+  set seconds: moderation_duration(typed)
+  if: seconds <= 0.0
+    return: respond(event, tr("mod_mute_invalid_dur"), 1)
+  if: seconds > 2419200.0
+    return: respond(event, tr("mod_mute_max_duration"), 1)
+  set until: time_now() + seconds
+  set done: discord_timeout(guild_of(event), json_string(target, "id"), until)
+  if: not discord_ok(done)
+    return: respond(event, tr1("mod_mute_failed", "error", discord_error(done)), 1)
+  call: respond(event, tr3("mod_mute_success", "user", json_string(target, "username"), "duration", typed, "reason", reason), 0)
+  call: moderation_log(event, "Mute", target, reason, typed)
+  return: moderation_mute_sync(json_string(target, "id"), 1, until, reason, json_string(discord_user(event), "username"))
+
+fn moderation_unmute(event ptr) -> int:
+  set target: moderation_target(event)
+  set done: discord_timeout(guild_of(event), json_string(target, "id"), 0.0)
+  if: not discord_ok(done)
+    return: respond(event, tr1("mod_unmute_failed", "error", discord_error(done)), 1)
+  call: respond(event, tr1("mod_unmute_success", "user", json_string(target, "username")), 0)
+  call: moderation_log(event, "Unmute", target, "", "")
+  return: moderation_mute_sync(json_string(target, "id"), 0, 0.0, "", "")
+
+# Tells a linked Minecraft server, when there is one.
+fn moderation_mute_sync(user string, muted int, until float, reason string, moderator string) -> int:
+  return: minecraft_mute_changed(user, muted, until, reason, moderator)
+
+# ---- warnings ----
+
+fn moderation_warn(event ptr) -> int:
+  set guild: guild_of(event)
+  set target: moderation_target(event)
+  set user: json_string(target, "id")
+  set reason: discord_option_text(event, "reason", "")
+  set when: now_local()
+  if: store_ready()
+    call: store_add_warning(guild, user, actor_id(event), reason, when)
+  set warnings: child_array(json_get(guild_state(guild), "warnings"), user)
+  set number: json_size(warnings) + 1
+  set entry: json_object()
+  call: json_set_int(entry, "id", number)
+  call: json_set_text(entry, "reason", reason)
+  call: json_set_text(entry, "mod_id", actor_id(event))
+  call: json_set_text(entry, "timestamp", when)
+  call: json_push(warnings, entry)
+  call: guild_save(guild)
+  call: respond(event, tr3("mod_warn_success", "user", json_string(target, "username"), "id", str(number), "reason", reason), 0)
+  return: moderation_log(event, "Warn (#" + number + ")", target, reason, "")
+
+# The database first; the guild file when that has nothing.
+fn moderation_warnings_of(guild string, user string) -> ptr:
+  if: store_ready()
+    set stored: store_warnings(guild, user)
+    if: json_size(stored) > 0
+      return: stored
+  return: json_get(json_get(guild_state(guild), "warnings"), user)
+
+fn moderation_warnings(event ptr) -> int:
+  set target: moderation_target(event)
+  set warnings: moderation_warnings_of(guild_of(event), json_string(target, "id"))
+  set name: json_string(target, "username")
+  if: json_size(warnings) == 0
+    return: respond(event, tr1("mod_no_warnings", "user", name), 1)
+  set text: tr2("mod_warnings_header", "user", name, "count", str(json_size(warnings)))
+  set i: 0
+  while: i < json_size(warnings)
+    set entry: json_item(warnings, i)
+    set line: tr3("mod_warnings_entry", "id", str(json_number(entry, "id")), "reason", json_string(entry, "reason"), "mod_id", json_string(entry, "mod_id"))
+    set text: text + fill(line, "timestamp", text_sub(json_string(entry, "timestamp"), 0, 10))
+    set i: i + 1
+  return: respond(event, text, 1)
+
+fn moderation_clear_warnings(event ptr) -> int:
+  set guild: guild_of(event)
+  set target: moderation_target(event)
+  if: store_ready()
+    call: store_clear_warnings(guild, json_string(target, "id"))
+  call: json_remove(json_get(guild_state(guild), "warnings"), json_string(target, "id"))
+  call: guild_save(guild)
+  return: respond(event, tr1("mod_warnings_cleared", "user", json_string(target, "username")), 0)
+
+# ---- channels ----
+
+fn moderation_purge(event ptr) -> int:
+  set channel: json_string(event, "channel_id")
+  set count: discord_option_int(event, "count", 0)
+  if: count < 1 or count > 100
+    return: respond(event, tr("mod_purge_invalid_count"), 1)
+  call: discord_defer(event, 1)
+  set reply: discord_call("GET", "/channels/" + channel + "/messages?limit=" + count, native_null())
+  if: not discord_ok(reply)
+    return: followup(event, tr1("mod_purge_fetch_failed", "error", discord_error(reply)))
+  set ids: moderation_purgeable(discord_data(reply), discord_option_text(event, "user", ""))
+  if: json_size(ids) == 0
+    return: followup(event, tr("mod_purge_no_messages"))
+  call: discord_bulk_delete(channel, ids)
+  return: followup(event, tr1("mod_purge_success", "count", str(json_size(ids))))
+
+# Discord only deletes messages younger than two weeks in bulk.
+fn moderation_purgeable(messages ptr, user string) -> ptr:
+  set ids: json_array()
+  set oldest: time_now() - 1209600.0
+  set i: 0
+  while: i < json_size(messages)
+    set message: json_item(messages, i)
+    if: (user == "" or actor_id(message) == user) and time_parse(json_string(message, "timestamp")) >= oldest
+      call: json_push_text(ids, json_string(message, "id"))
+    set i: i + 1
+  return: ids
+
+fn moderation_slowmode(event ptr) -> int:
+  set seconds: discord_option_int(event, "seconds", 0)
+  if: seconds < 0
+    set seconds: 0
+  if: seconds > 21600
+    set seconds: 21600
+  set body: json_object()
+  call: json_set_int(body, "rate_limit_per_user", seconds)
+  set done: discord_edit_channel(json_string(event, "channel_id"), body)
+  if: not discord_ok(done)
+    return: respond(event, tr1("mod_slowmode_failed", "error", discord_error(done)), 1)
+  if: seconds == 0
+    return: respond(event, tr("mod_slowmode_disabled"), 0)
+  return: respond(event, tr1("mod_slowmode_set", "seconds", str(seconds)), 0)
+
+fn moderation_lock(event ptr) -> int:
+  set problem: moderation_allow_sending(event, 0)
+  if: problem != ""
+    return: respond(event, tr1("mod_lock_failed", "error", problem), 1)
+  return: respond(event, tr("mod_lock_success"), 0)
+
+fn moderation_unlock(event ptr) -> int:
+  set problem: moderation_allow_sending(event, 1)
+  if: problem != ""
+    return: respond(event, tr1("mod_unlock_failed", "error", problem), 1)
+  return: respond(event, tr("mod_unlock_success"), 0)
+
+# Changes whether @everyone may send messages. The rule is replaced as a whole,
+# so its other permissions go along: a private channel must stay private.
+# Returns "" or the reason it failed.
+fn moderation_allow_sending(event ptr, allowed int) -> string:
+  set guild: guild_of(event)
+  set channel: json_string(event, "channel_id")
+  set reply: discord_call("GET", "/channels/" + channel, native_null())
+  set place: discord_data(reply)
+  if: place == native_null()
+    set place: discord_channel(channel)
+  if: place == native_null()
+    return: discord_error(reply)
+  set rule: list_by(json_get(place, "permission_overwrites"), "id", guild)
+  set allow: bits_clear(json_string(rule, "allow"), "2048")
+  set deny: bits_clear(json_string(rule, "deny"), "2048")
+  if: allowed
+    set allow: bits_or(allow, "2048")
+  else:
+    set deny: bits_or(deny, "2048")
+  set done: discord_set_permission(channel, guild, 0, allow, deny)
+  if: not discord_ok(done)
+    return: discord_error(done)
+  return: ""
+
+fn moderation_set_log(event ptr) -> int:
+  set channel: discord_option_text(event, "channel", "")
+  call: json_set_text(guild_state(guild_of(event)), "mod_log_channel_override", channel)
+  call: guild_save(guild_of(event))
+  return: respond(event, tr1("mod_log_set", "channel_id", channel), 0)
+
+# ---- /userinfo ----
+
+fn moderation_userinfo(event ptr) -> int:
+  set guild: guild_of(event)
+  set user: discord_user(event)
+  if: discord_has_option(event, "user")
+    set user: moderation_target(event)
+  set id: json_string(user, "id")
+  set reply: discord_call("GET", "/guilds/" + guild + "/members/" + id, native_null())
+  if: not discord_ok(reply)
+    return: respond(event, tr1("mod_fetch_member_failed", "error", discord_error(reply)), 1)
+  set member: discord_data(reply)
+  set joined: "unknown"
+  set since: time_parse(json_string(member, "joined_at"))
+  if: since > 0.0
+    set joined: "<t:" + moderation_seconds(since) + ":F>"
+  set embed: discord_embed(tr1("userinfo_title", "user", json_string(user, "username")), "", 5793266)
+  call: discord_embed_picture(embed, "thumbnail", discord_avatar(user, 256))
+  call: discord_embed_field(embed, "ID", id, 1)
+  call: discord_embed_field(embed, "Account Created", "<t:" + moderation_seconds(snowflake_time(id)) + ":F>", 1)
+  call: discord_embed_field(embed, "Joined Server", joined, 1)
+  call: discord_embed_field(embed, tr1("userinfo_roles_field", "count", str(json_size(json_get(member, "roles")))), moderation_role_list(json_get(member, "roles")), 0)
+  call: discord_embed_field(embed, "Warnings", str(json_size(moderation_warnings_of(guild, id))), 1)
+  return: respond_embed(event, embed, 1)
+
+fn moderation_role_list(roles ptr) -> string:
+  if: json_size(roles) == 0
+    return: "None"
+  return: "<@&" + text_join(roles, ">, <@&") + ">"

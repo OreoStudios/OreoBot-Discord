@@ -1,5 +1,7 @@
 import "Utility.ow"
 import "Community.ow"
+import "Moderation.ow"
+import "Protection.ow"
 import "Roles.ow"
 import "Giveaways.ow"
 import "Github.ow"
@@ -11,10 +13,12 @@ import "Minecraft.ow"
 # Same order as the Go bot, so Discord shows no change.
 fn bot_commands() -> ptr:
   set commands: json_array()
+  call: moderation_commands(commands)
   call: utility_commands(commands)
   call: roles_commands(commands)
   call: giveaways_commands(commands)
   call: invites_commands(commands)
+  call: protection_commands(commands)
   call: verify_commands(commands)
   call: minecraft_commands(commands)
   call: github_commands(commands)
@@ -25,9 +29,9 @@ fn bot_commands() -> ptr:
 # name was its own.
 fn bot_slash(event ptr) -> int:
   set name: json_string(json_get(event, "data"), "name")
-  if: giveaways_slash(name, event)
+  if: moderation_slash(name, event) or giveaways_slash(name, event)
     return: 1
-  if: minecraft_slash(name, event) or roles_slash(name, event) or github_slash(name, event)
+  if: minecraft_slash(name, event) or roles_slash(name, event) or protection_slash(name, event) or github_slash(name, event)
     return: 1
   switch: name
     case "say":
@@ -84,9 +88,13 @@ fn on_interaction(unused int) -> int:
 
 # One task per feature: none of them waits for another, as in the Go bot.
 fn on_message(unused int) -> int:
+  call: ow_rt_spawn(native_callback("on_message_protection"), task_payload())
   call: ow_rt_spawn(native_callback("on_message_counting"), task_payload())
   call: ow_rt_spawn(native_callback("on_message_minecraft"), task_payload())
   return: 0
+
+fn on_message_protection(unused int) -> int:
+  return: protection_message(discord_event())
 
 fn on_message_counting(unused int) -> int:
   return: counting_message(discord_event())
@@ -96,7 +104,7 @@ fn on_message_minecraft(unused int) -> int:
 
 # A link or a scam can also be edited in afterwards.
 fn on_message_edit(unused int) -> int:
-  return: 0
+  return: protection_edited(discord_event())
 
 fn on_member_join(unused int) -> int:
   call: ow_rt_spawn(native_callback("on_member_join_invites"), task_payload())
@@ -125,6 +133,7 @@ fn on_unban(unused int) -> int:
 # gateway connects.
 fn bot_register() -> int:
   call: minecraft_start()
+  call: protection_start()
   call: community_start()
   call: ow_rt_on("INTERACTION_CREATE", native_callback("on_interaction"))
   call: ow_rt_on("MESSAGE_CREATE", native_callback("on_message"))

@@ -1,0 +1,179 @@
+import "Guard.ow"
+
+# Removes links that are not on the whitelist, and the /linkfilter command.
+
+fn linkfilter_commands(commands ptr) -> int:
+  set command: discord_command(commands, "linkfilter", "Manage the link/invite filter", "8")
+  set sub: discord_option(command, 1, "adddomain", "Whitelist a domain so anyone can post links to it (e.g. github.com)", 0)
+  call: discord_option(sub, 3, "domain", "Domain to allow (e.g. github.com)", 1)
+  set sub: discord_option(command, 1, "removedomain", "Remove a domain from the whitelist", 0)
+  call: discord_option(sub, 3, "domain", "Domain to remove", 1)
+  set sub: discord_option(command, 1, "addrole", "Allow a role to post any link", 0)
+  call: discord_option(sub, 8, "role", "Role allowed to post links", 1)
+  set sub: discord_option(command, 1, "removerole", "Stop allowing a role to post links", 0)
+  call: discord_option(sub, 8, "role", "Role to remove", 1)
+  set sub: discord_option(command, 1, "message", "Set the warning message shown when a link is removed ({user} = mention)", 0)
+  call: discord_option(sub, 3, "text", "Warning text. Use {user} for the mention. Empty resets to default.", 0)
+  call: discord_option(command, 1, "list", "Show the current link-filter whitelist and allowed roles", 0)
+  return: 0
+
+fn linkfilter_start() -> int:
+  if: not cfg_flag("link_filter.enabled")
+    return: 0
+  return: log_line("INFO", "link filter active allowed_roles=" + json_size(cfg("link_filter.allowed_roles")) + " whitelist_domains=" + json_size(cfg("link_filter.whitelist_domains")))
+
+# ---- messages ----
+
+fn linkfilter_scan(event ptr) -> int:
+  if: json_string(event, "content") == "" or guard_exempt(event)
+    return: 0
+  set guild: guild_of(event)
+  set link: linkfilter_find(json_string(event, "content"), linkfilter_domains(guild), cfg_flag_on("link_filter.block_invites"))
+  if: link == ""
+    return: 0
+  # Discord drops the files soon after the message.
+  set files: archive_attachments(event)
+  if: cfg_flag_on("link_filter.delete_message")
+    call: guard_delete(event)
+  call: guard_warn(event, first_text(linkfilter_message(guild), tr("linkfilter_warning")))
+  return: linkfilter_log(event, link, files)
+
+# The first link that is not allowed, "" when there is none.
+fn linkfilter_find(text string, domains ptr, block_invites int) -> string:
+  set allowed: json_array()
+  set i: 0
+  while: i < json_size(domains)
+    set host: link_host(json_as_text(json_item(domains, i)))
+    if: host != ""
+      call: json_push_text(allowed, host)
+    set i: i + 1
+  set found: linkfilter_find_plain(text, allowed, block_invites)
+  if: found != ""
+    return: found
+  set hidden: links_hidden(text)
+  set i: 0
+  while: i < json_size(hidden)
+    set link: json_as_text(json_item(hidden, i))
+    set found: linkfilter_find_plain(link, allowed, block_invites)
+    if: found != ""
+      return: found
+    if: links_unusual(links_host(link)) and not linkfilter_allowed(links_host(link), allowed)
+      return: link
+    set i: i + 1
+  return: ""
+
+fn linkfilter_find_plain(text string, allowed ptr, block_invites int) -> string:
+  if: block_invites and find_invite(text) != ""
+    return: find_invite(text)
+  set urls: find_urls(text)
+  set i: 0
+  while: i < json_size(urls)
+    set url: json_as_text(json_item(urls, i))
+    if: link_host(url) != "" and not linkfilter_allowed(link_host(url), allowed)
+      return: url
+    set i: i + 1
+  return: ""
+
+# A listed domain covers its subdomains.
+fn linkfilter_allowed(host string, allowed ptr) -> int:
+  set i: 0
+  while: i < json_size(allowed)
+    set domain: json_as_text(json_item(allowed, i))
+    if: host == domain or ends_with(host, "." + domain)
+      return: 1
+    set i: i + 1
+  return: 0
+
+fn linkfilter_log(event ptr, link string, files ptr) -> int:
+  if: mod_log_channel(guild_of(event)) == ""
+    return: 0
+  set embed: guard_log(event, "Link Filter: Message Deleted", 16753920)
+  call: discord_embed_field(embed, "Blocked Link", embed_clip(link), 1)
+  call: guard_log_content(embed, event, "*(no text)*")
+  if: json_size(files) > 0
+    call: discord_embed_field(embed, "Attachments", "" + json_size(files) + " preserved below", 0)
+  return: guard_log_send(embed, event, files)
+
+# ---- /linkfilter ----
+
+fn linkfilter_slash(event ptr) -> int:
+  if: not is_admin(event)
+    return: respond(event, "You do not have permission to use this command.", 1)
+  set sub: discord_subcommand(event)
+  switch: sub
+    case "":
+      return: respond(event, "Use `/linkfilter adddomain`, `removedomain`, `addrole`, `removerole`, or `list`.", 1)
+    case "adddomain":
+      return: linkfilter_add_domain(event, link_host(discord_option_text(event, "domain", "")))
+    case "removedomain":
+      return: linkfilter_remove_domain(event, link_host(discord_option_text(event, "domain", "")))
+    case "addrole":
+      return: linkfilter_add_role(event, discord_option_text(event, "role", ""))
+    case "removerole":
+      return: linkfilter_remove_role(event, discord_option_text(event, "role", ""))
+    case "message":
+      return: linkfilter_set_message(event, text_trim(discord_option_text(event, "text", ""), ""))
+    case "list":
+      return: linkfilter_list(event)
+    default:
+      return: respond(event, "Unknown linkfilter subcommand.", 1)
+
+# Adds to or removes from a list in the guild's settings. 0: nothing to change.
+fn linkfilter_change(event ptr, key string, value string, add int) -> int:
+  set list: child_array(json_get(guild_state(guild_of(event)), "link_filter"), key)
+  if: list_has(list, value) == add
+    return: 0
+  if: add
+    call: json_push_text(list, value)
+  else:
+    while: list_has(list, value)
+      call: json_remove_at(list, list_find(list, value))
+  call: guild_save(guild_of(event))
+  return: 1
+
+fn linkfilter_add_domain(event ptr, domain string) -> int:
+  if: domain == ""
+    return: respond(event, "That doesn't look like a valid domain.", 1)
+  if: not linkfilter_change(event, "extra_whitelist_domains", domain, 1)
+    return: respond(event, "`" + domain + "` is already whitelisted.", 1)
+  return: respond(event, "✅ Links to `" + domain + "` are now allowed for everyone.", 1)
+
+fn linkfilter_remove_domain(event ptr, domain string) -> int:
+  if: not linkfilter_change(event, "extra_whitelist_domains", domain, 0)
+    return: respond(event, "`" + domain + "` was not in the runtime whitelist. (Domains set in config.json must be removed there.)", 1)
+  return: respond(event, "✅ Removed `" + domain + "` from the whitelist.", 1)
+
+fn linkfilter_add_role(event ptr, role string) -> int:
+  if: not linkfilter_change(event, "extra_allowed_roles", role, 1)
+    return: respond(event, "<@&" + role + "> is already allowed to post links.", 1)
+  return: respond(event, "✅ <@&" + role + "> can now post links freely.", 1)
+
+fn linkfilter_remove_role(event ptr, role string) -> int:
+  if: not linkfilter_change(event, "extra_allowed_roles", role, 0)
+    return: respond(event, "<@&" + role + "> was not in the runtime allowed-roles list. (Roles set in config.json must be removed there.)", 1)
+  return: respond(event, "✅ <@&" + role + "> can no longer post links.", 1)
+
+fn linkfilter_set_message(event ptr, text string) -> int:
+  set settings: json_get(guild_state(guild_of(event)), "link_filter")
+  if: text == ""
+    call: json_remove(settings, "message_override")
+  else:
+    call: json_set_text(settings, "message_override", text)
+  call: guild_save(guild_of(event))
+  if: text == ""
+    return: respond(event, "✅ Reset the warning message to the default.", 1)
+  return: respond(event, "✅ Warning message updated. Preview:\n" + text_replace(text, "{user}", mention(actor_id(event))), 1)
+
+# One line per item, or the text for an empty list.
+fn linkfilter_lines(items ptr, before string, after string, empty string) -> string:
+  if: json_size(items) == 0
+    return: empty + "\n"
+  return: "• " + before + text_join(items, after + "\n• " + before) + after + "\n"
+
+fn linkfilter_list(event ptr) -> int:
+  set guild: guild_of(event)
+  set text: "**Link Filter**\n\n**Allowed roles:**\n"
+  set text: text + linkfilter_lines(linkfilter_roles(guild), "<@&", ">", "*(none — nobody is exempt except admins/mods)*")
+  set text: text + "\n**Whitelisted domains:**\n"
+  set text: text + linkfilter_lines(guard_sorted(linkfilter_domains(guild)), "`", "`", "*(none)*")
+  return: respond(event, text + "\n**Warning message:**\n" + first_text(linkfilter_message(guild), tr("linkfilter_warning")), 1)

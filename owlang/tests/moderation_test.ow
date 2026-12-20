@@ -1,0 +1,289 @@
+import "../modules/Moderation.ow"
+import "../modules/Protection.ow"
+
+# Unit tests for moderation and the message protections. No network.
+global failures int: 0
+
+fn check(ok int, what string) -> int:
+  if: not ok
+    print: "FAIL " + what
+    set failures: failures + 1
+  return: 0
+
+fn same(actual string, expected string, what string) -> int:
+  return: check(actual == expected, what + "\n  expected " + expected + "\n  got      " + actual)
+
+fn use_config(text string) -> int:
+  set config: json_retain(json_parse(text))
+  return: check(config != native_null(), "test config")
+
+# ---- link filter ----
+
+fn blocked(text string, invites int, expected int, what string) -> int:
+  set domains: json_parse("[\"github.com\",\"youtube.com\",\"discord.com\"]")
+  set found: linkfilter_find(text, domains, invites)
+  return: check((found != "") == expected, what + ": " + text + " -> " + found)
+
+# The cases of linkfilter_test.go.
+fn test_go_links() -> int:
+  call: blocked("hello everyone how are you", 1, 0, "plain text")
+  call: blocked("the price is 3.50 dollars", 1, 0, "decimal")
+  call: blocked("e.g. this is fine", 1, 0, "abbreviation")
+  call: blocked("join my server discord.gg/abc123", 1, 1, "invite")
+  call: blocked("https://discord.com/invite/xyz", 1, 1, "full invite")
+  call: blocked("buy now at http://spam-site.xyz/deal", 1, 1, "http link")
+  call: blocked("check spammy.shop for deals", 1, 1, "bare domain")
+  call: blocked("my repo https://github.com/me/proj", 1, 0, "whitelisted")
+  call: blocked("see gist.github.com/abc", 1, 0, "whitelisted subdomain")
+  call: blocked("watch youtube.com/watch?v=1", 1, 0, "whitelisted with query")
+  call: blocked("github.com is fine but evil.biz is not", 1, 1, "one good, one bad")
+  call: blocked("discord.gg/abc", 0, 1, "invite is still a link")
+  call: same(link_host("https://github.com/foo"), "github.com", "host")
+  call: same(link_host("http://www.example.com"), "example.com", "host without www")
+  call: same(link_host("gist.github.com/abc"), "gist.github.com", "host of a subdomain")
+  call: same(link_host("example.com:8080/path"), "example.com", "host without port")
+  call: same(link_host("user@host.com"), "host.com", "host without user")
+  call: same(link_host("WWW.UPPER.COM/Path?q=1"), "upper.com", "host in lowercase")
+  return: same(link_host("a.com/x\ny.com"), "a.com", "host of several lines")
+
+fn test_hidden_links() -> int:
+  call: blocked("http://1.2.3.4/login", 1, 1, "address")
+  call: blocked("http://2130706433/", 1, 1, "address as one number")
+  call: blocked("http://0x7f.1/", 1, 1, "address in hex")
+  call: blocked("http://[2001:db8::1]:80/x", 1, 1, "IPv6 address")
+  call: blocked("https://github.com@1.2.3.4/", 1, 1, "user name that looks like a host")
+  call: blocked("https://github.com\\@evil.biz/", 1, 1, "backslash before @")
+  call: blocked("https://evil。biz/x", 1, 1, "ideographic full stop")
+  call: blocked("https://ｅｖｉｌ.ｂｉｚ/x", 1, 1, "fullwidth letters")
+  call: blocked("https://𝐞𝐯𝐢𝐥.𝐛𝐢𝐳", 1, 1, "mathematical letters")
+  call: blocked("https://evil%2Ebiz/x", 1, 1, "encoded dot")
+  call: blocked("https://пример.рф/", 1, 1, "international name")
+  call: blocked("https://gíthub.com/me", 1, 1, "lookalike of a whitelisted host")
+  call: blocked("[https://github.com](https://1.2.3.4)", 1, 1, "masked link")
+  call: blocked("https://discord.com:443/invite/abc", 1, 1, "invite with a port")
+  call: blocked("https://discord.com/x/../invite/abc", 1, 1, "invite behind dot segments")
+  call: blocked("https://discord.com/%69nvite/abc", 1, 1, "encoded invite")
+  call: blocked("https://discord.com\\invite\\abc", 1, 1, "invite with backslashes")
+  call: blocked("https://dis" + text_rune(173) + "cord.com/invite/abc", 1, 1, "soft hyphen")
+  call: blocked("HTTPS://DISCORD.GG/ABC", 1, 1, "uppercase invite")
+  # Not links, or allowed ones.
+  call: blocked("https://localhost:3000/x", 1, 0, "local name")
+  call: blocked("https://...", 1, 0, "only dots")
+  call: blocked("see https://github.com/a+evil.com and https://github.com/a%20evil.com", 1, 0, "encoded path")
+  call: blocked("https://github.com/search?q=https%3A%2F%2Fevil.com", 1, 0, "encoded query")
+  call: blocked("https://github.com:443/me/../you", 1, 0, "whitelisted with a port")
+  call: blocked("https://ｇithub.com/me", 1, 1, "half fullwidth, as in Go")
+  call: blocked("https://ｇｉｔｈｕｂ.ｃｏｍ/me", 1, 0, "whitelisted in fullwidth")
+  call: blocked("https://discord.com/channels/1/2/3", 1, 0, "message link")
+  call: blocked("версия 1.2.3.4 и привет.", 1, 0, "version number")
+  return: 0
+
+# A long message must be scanned to the end, and fast.
+fn test_long_text() -> int:
+  set chain: "a."
+  while: text_size(chain) < 4000
+    set chain: chain + chain
+  set started: time_now()
+  call: blocked(text_sub(chain, 0, 3900) + "1 https://evil.biz", 1, 1, "link behind a padded text")
+  call: blocked(text_sub(chain, 0, 3900) + "evil.biz", 1, 1, "padded domain")
+  set path: "https://discord.com"
+  while: text_size(path) < 3800
+    set path: path + "/a"
+  while: text_find(path, "invite", 0) < 0
+    if: text_size(path) > 12000
+      set path: path + "/invite/abc"
+    else:
+      set path: path + "/.."
+  call: blocked(path, 1, 1, "deep dot segments")
+  set dashes: "a-"
+  while: text_size(dashes) < 4000
+    set dashes: dashes + dashes
+  call: blocked(dashes, 1, 0, "many dashes")
+  return: check(time_now() - started < 5.0, "long texts took " + (time_now() - started))
+
+# ---- anti-scam ----
+
+fn scored(text string, everyone int, expected int, what string) -> int:
+  set result: antiscam_score(text, everyone)
+  return: check(json_number(result, "score") == expected, what + ": " + text + " -> " + json_write(result, 0))
+
+fn test_scam() -> int:
+  call: scored("hello there", 0, 0, "harmless")
+  call: scored("https://dlscord.com/x", 0, 3, "known domain")
+  call: scored("https://login.steamcommunity.ru/x", 0, 3, "known parent domain")
+  call: scored("notdlscord-com", 0, 0, "no domain")
+  call: scored("extra.example/x", 0, 0, "unknown ending")
+  call: scored("https://a.extra-bad.com", 0, 3, "configured domain")
+  call: scored("FREE NITRO here", 0, 1, "phrase")
+  call: scored("free discord nitro", 0, 2, "two phrases")
+  call: scored("buy MY THING", 0, 1, "configured phrase")
+  call: scored("look https://example.com", 1, 2, "everyone and link")
+  call: scored("look discord.gg/abc", 1, 2, "everyone and invite")
+  call: scored("look", 1, 0, "everyone without a link")
+  call: scored("https://dlscord.com https://dlscord.com", 0, 6, "every link counts")
+  call: scored("https://u@dlscord.com:80/", 0, 3, "hidden form counts once")
+  call: scored("𝐟𝐫𝐞𝐞 𝐧𝐢𝐭𝐫𝐨", 0, 1, "styled phrase")
+  call: scored("frее nіtrо", 0, 1, "Cyrillic phrase")
+  call: scored("free" + text_rune(160) + "nitro", 0, 0, "other blank")
+  call: scored("free ni" + text_rune(8203) + "tro", 0, 1, "zero width space")
+  return: scored("https://1.2.3.4/x", 1, 2, "everyone and address")
+
+fn lookalike(host string, expected int) -> int:
+  return: check(antiscam_is_lookalike(host) == expected, "lookalike " + host)
+
+fn test_lookalikes() -> int:
+  call: lookalike("discord.com", 0)
+  call: lookalike("cdn.discordapp.com", 0)
+  call: lookalike("discord.gg", 0)
+  call: lookalike("d1scord.gg", 1)
+  call: lookalike("dlscord.com", 1)
+  call: lookalike("discocrd.com", 1)
+  call: lookalike("steamcornmunity.com", 1)
+  call: lookalike("free-discord-n1tro.xyz", 1)
+  call: lookalike("steampovvered.com", 1)
+  call: lookalike("google.com", 0)
+  call: lookalike("dіsсоrd.com", 1)
+  call: lookalike("ԁіѕсоrԁ.com", 1)
+  call: lookalike("discörd.gg", 1)
+  call: lookalike("mydiscord.com", 1)
+  call: lookalike("www.steancommunity.com", 1)
+  call: lookalike("", 0)
+  call: check(antiscam_distance("kitten", "sitting", 9) == 3 and antiscam_distance("", "abc", 9) == 3 and antiscam_distance("abc", "abc", 2) == 0, "edit distance")
+  return: check(antiscam_distance("a", "abcdef", 2) > 2, "edit distance limit")
+
+fn test_account() -> int:
+  set result: json_object()
+  call: json_set(result, "reasons", json_array())
+  call: antiscam_score_account(result, json_parse("{\"id\":\"175928847299117063\",\"avatar\":\"abc\"}"))
+  call: check(json_number(result, "score") == 0, "old account with a picture")
+  call: antiscam_score_account(result, json_parse("{\"id\":\"9223372036854775807\"}"))
+  call: check(json_number(result, "score") == 2, "new account without a picture " + json_write(result, 0))
+  set result: json_object()
+  call: json_set(result, "reasons", json_array())
+  call: antiscam_score_account(result, json_parse("{\"id\":\"x\",\"avatar\":null}"))
+  return: same(json_write(json_get(result, "reasons"), 0), "[\"no avatar\"]", "bad id")
+
+fn test_images() -> int:
+  call: check(antiscam_is_image(json_parse("{\"content_type\":\"IMAGE/PNG\",\"filename\":\"x\"}")), "image by type")
+  call: check(antiscam_is_image(json_parse("{\"filename\":\"A.JPeG\"}")), "image by name")
+  call: check(not antiscam_is_image(json_parse("{\"content_type\":\"text/plain\",\"filename\":\"png\"}")), "no image")
+  return: 0
+
+# ---- moderation ----
+
+fn lasts(text string, expected float) -> int:
+  set got: moderation_duration(text)
+  return: check(got - expected < 0.0001 and expected - got < 0.0001, "duration " + text + " -> " + got)
+
+fn test_durations() -> int:
+  call: lasts("10m", 600.0)
+  call: lasts(" 2H ", 7200.0)
+  call: lasts("1d", 86400.0)
+  call: lasts("+7d", 604800.0)
+  call: lasts("1h30m", 5400.0)
+  call: lasts("1.5h", 5400.0)
+  call: lasts(".5h", 1800.0)
+  call: lasts("1500ms", 1.5)
+  call: lasts("0", 0.0)
+  call: lasts("28d", 2419200.0)
+  call: lasts("99999999999999d", 8639999999999913600.0)
+  call: lasts("", -1.0)
+  call: lasts("10", -1.0)
+  call: lasts("d", -1.0)
+  call: lasts("1.5d", -1.0)
+  call: lasts("1d12h", -1.0)
+  call: lasts("-5m", -1.0)
+  call: lasts("10m\n", 600.0)
+  call: lasts("10 m", -1.0)
+  return: lasts("9999999h", -1.0)
+
+fn test_moderation() -> int:
+  call: same(moderation_seconds(4102444800.9), "4102444800", "seconds after 2038")
+  call: same(moderation_seconds(snowflake_time("175928847299117063")), "1462015105", "account date")
+  call: same(moderation_role_list(json_parse("[\"1\",\"2\"]")), "<@&1>, <@&2>", "role list")
+  call: same(moderation_role_list(json_array()), "None", "no roles")
+  set recent: now_utc()
+  set messages: json_parse("[{\"id\":\"1\",\"author\":{\"id\":\"5\"},\"timestamp\":\"" + recent + "\"},{\"id\":\"2\",\"author\":{\"id\":\"6\"},\"timestamp\":\"" + recent + "\"},{\"id\":\"3\",\"author\":{\"id\":\"5\"},\"timestamp\":\"2020-01-01T00:00:00Z\"}]")
+  call: same(json_write(moderation_purgeable(messages, ""), 0), "[\"1\",\"2\"]", "purge")
+  call: same(json_write(moderation_purgeable(messages, "6"), 0), "[\"2\"]", "purge one member")
+  set long: ""
+  while: text_size(long) < 1030
+    set long: long + "aé"
+  call: check(text_size(embed_clip(long)) >= 1024 and text_runes(embed_clip(long)) <= 1024 and ends_with(embed_clip(long), "..."), "clip " + text_size(embed_clip(long)) + " " + text_runes(embed_clip(long)) + embed_clip(long))
+  call: same(json_write(guard_sorted(json_parse("[\"b\",\"c\",\"a\",\"b\"]")), 0), "[\"a\",\"b\",\"b\",\"c\"]", "sorted")
+  return: same(guard_match(json_parse("[\"1\",\"2\"]"), json_parse("[\"3\",\" 2 \"]")), "2", "role match")
+
+# ---- the community lists ----
+
+fn serve_lists(unused int) -> int:
+  set server: http_listen("127.0.0.1", 8091, 1024)
+  call: queue_push("lists", "up")
+  while: not runtime_stopping()
+    set request: http_next(server, 50.0)
+    set path: request_path(request)
+    if: path == "/json"
+      call: request_reply_text(request, 200, "application/json", " [\"https://www.Bad-One.com/x\", \"\", \"bad-two.com\"] ")
+    if: path == "/lines"
+      call: request_reply_text(request, 200, "text/plain", "# comment\r\nbad-three.com\r\n\r\n  # more\n bad-four.com \n")
+    if: path == "/down"
+      call: request_reply_text(request, 503, "text/plain", "bad-five.com")
+    if: path == "/big"
+      set body: blob_new()
+      set i: 0
+      while: i < 5000
+        call: blob_append_text(body, "domain-" + i + ".big-list.com\n")
+        set i: i + 1
+      call: request_reply(request, 200, "text/plain", body)
+  return: 0
+
+global ticks int: 0
+global longest float: 0.0
+fn tick(unused int) -> int:
+  while: not runtime_stopping()
+    set before: time_now()
+    call: task_sleep(1.0)
+    set ticks: ticks + 1
+    if: time_now() - before > longest
+      set longest: time_now() - before
+  return: 0
+
+fn test_feed() -> int:
+  call: ow_rt_spawn(native_callback("serve_lists"), "")
+  call: queue_pop("lists", 5000.0)
+  set base: "http://127.0.0.1:8091"
+  call: antiscam_refresh(json_parse("[\"" + base + "/json\",\"" + base + "/down\",\"" + base + "/lines\"]"))
+  call: check(json_size(antiscam_feed) == 4, "feed " + json_write(antiscam_feed, 0))
+  call: check(antiscam_is_phishing("a.bad-one.com") and antiscam_is_phishing("bad-four.com"), "feed domains")
+  call: check(not antiscam_is_phishing("bad-five.com") and not antiscam_is_phishing("xbad-one.com"), "other domains")
+  call: antiscam_refresh(json_parse("[\"" + base + "/down\",\"http://127.0.0.1:1/\"]"))
+  call: check(json_size(antiscam_feed) == 4, "a failed refresh keeps the set")
+  call: antiscam_refresh(json_parse("[\"" + base + "/big\"]"))
+  call: ow_rt_spawn(native_callback("tick"), "")
+  set longest: 0.0
+  call: antiscam_refresh(json_parse("[\"" + base + "/big\"]"))
+  call: check(json_size(antiscam_feed) == 5000, "big feed")
+  call: check(antiscam_is_phishing("domain-4999.big-list.com"), "last entry")
+  return: check(longest < 0.5, "other tasks waited " + longest)
+
+main:
+  call: runtime_start()
+  call: use_config("{\"anti_scam\":{\"block_lookalikes\":false,\"extra_domains\":[\"https://www.Extra-Bad.com/\",\" \"],\"extra_keywords\":[\" My Thing \",\"\"]}}")
+  call: protection_start()
+  call: test_go_links()
+  call: test_hidden_links()
+  call: test_long_text()
+  call: test_scam()
+  call: test_lookalikes()
+  call: test_account()
+  call: test_images()
+  call: test_durations()
+  call: test_moderation()
+  call: test_feed()
+  call: runtime_stop()
+  while: task_count() > 0
+    call: task_sleep(5.0)
+  call: pool_release(0)
+  if: failures > 0
+    print: "failures: " + failures
+    return: 1
+  print: "MODERATION_PASS"

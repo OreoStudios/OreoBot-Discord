@@ -1,0 +1,57 @@
+import "NoPing.ow"
+import "LinkFilter.ow"
+import "AntiScam.ow"
+
+# No-ping, link filter and anti-scam: connects the three to the bot.
+
+fn protection_commands(commands ptr) -> int:
+  call: noping_commands(commands)
+  return: linkfilter_commands(commands)
+
+fn protection_slash(name string, event ptr) -> int:
+  switch: name
+    case "noping":
+      call: noping_slash(event)
+    case "linkfilter":
+      call: linkfilter_slash(event)
+    default:
+      return: 0
+  return: 1
+
+fn protection_start() -> int:
+  call: noping_start()
+  call: linkfilter_start()
+  return: antiscam_start()
+
+# Each protection runs as its own task: image recognition or a slow download in
+# one must not delay the others.
+fn protection_message(event ptr) -> int:
+  if: json_string(json_get(event, "author"), "id") == "" or json_flag(json_get(event, "author"), "bot") or guild_of(event) == ""
+    return: 0
+  call: guard_unfold(event)
+  call: protection_scan(event)
+  return: noping_message(event)
+
+fn protection_scan(event ptr) -> int:
+  set payload: json_write(event, 0)
+  if: cfg_flag("link_filter.enabled")
+    call: ow_rt_spawn(native_callback("protection_linkfilter"), payload)
+  if: cfg_flag("anti_scam.enabled")
+    call: ow_rt_spawn(native_callback("protection_antiscam"), payload)
+  return: 0
+
+# A link edited into a message counts like a new one. Discord also reports an
+# update when it adds a preview or somebody pins an old message: not an edit.
+fn protection_edited(event ptr) -> int:
+  set edited: time_parse(json_string(event, "edited_timestamp"))
+  if: json_string(json_get(event, "author"), "id") == "" or json_flag(json_get(event, "author"), "bot") or guild_of(event) == "" or time_now() - edited > 300.0
+    return: 0
+  # An edit cannot add images, so do not read them again.
+  call: json_set_bool(event, "edited", 1)
+  return: protection_scan(event)
+
+fn protection_linkfilter(unused int) -> int:
+  return: linkfilter_scan(discord_event())
+
+fn protection_antiscam(unused int) -> int:
+  return: antiscam_scan(discord_event())
