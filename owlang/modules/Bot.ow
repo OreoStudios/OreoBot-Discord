@@ -1,4 +1,5 @@
 import "Utility.ow"
+import "Community.ow"
 
 # Connects Discord events to the features. Each handler below runs as its own
 # task, so a slow request never holds up the next event.
@@ -7,6 +8,7 @@ import "Utility.ow"
 fn bot_commands() -> ptr:
   set commands: json_array()
   call: utility_commands(commands)
+  call: invites_commands(commands)
   call: verify_commands(commands)
   call: custom_commands(commands)
   return: commands
@@ -22,6 +24,10 @@ fn bot_slash(event ptr) -> int:
       return: utility_embed(event)
     case "renamechannel":
       return: utility_rename(event)
+    case "invites":
+      return: invites_show(event)
+    case "resetinvites":
+      return: invites_reset(event)
     case "verify":
       return: verify_run(event)
     default:
@@ -64,17 +70,40 @@ fn on_interaction(unused int) -> int:
 
 # One task per feature: none of them waits for another, as in the Go bot.
 fn on_message(unused int) -> int:
+  call: ow_rt_spawn(native_callback("on_message_counting"), task_payload())
   return: 0
 
+fn on_message_counting(unused int) -> int:
+  return: counting_message(discord_event())
+
 fn on_member_join(unused int) -> int:
+  call: ow_rt_spawn(native_callback("on_member_join_invites"), task_payload())
+  call: greet_member("welcome", discord_event())
   return: 0
+
+fn on_member_join_invites(unused int) -> int:
+  return: invites_joined(discord_event())
+
+fn on_member_leave(unused int) -> int:
+  return: greet_member("leave", discord_event())
+
+fn on_guild(unused int) -> int:
+  return: invites_remember(json_string(discord_event(), "id"))
+
+fn on_invite(unused int) -> int:
+  return: invites_remember(guild_of(discord_event()))
 
 # Call once, after the configuration and storage are loaded and before the
 # gateway connects.
 fn bot_register() -> int:
+  call: community_start()
   call: ow_rt_on("INTERACTION_CREATE", native_callback("on_interaction"))
   call: ow_rt_on("MESSAGE_CREATE", native_callback("on_message"))
   call: ow_rt_on("GUILD_MEMBER_ADD", native_callback("on_member_join"))
+  call: ow_rt_on("GUILD_MEMBER_REMOVE", native_callback("on_member_leave"))
+  call: ow_rt_on("GUILD_CREATE", native_callback("on_guild"))
+  call: ow_rt_on("INVITE_CREATE", native_callback("on_invite"))
+  call: ow_rt_on("INVITE_DELETE", native_callback("on_invite"))
   return: 0
 
 # Work that needs the gateway: restored timers, pollers, web servers.

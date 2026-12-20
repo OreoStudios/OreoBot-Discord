@@ -1,0 +1,176 @@
+import "Common.ow"
+
+# Welcome and leave messages, the counting game and invite tracking.
+
+# ---- welcome and leave ----
+
+# section: "welcome" or "leave"; event: a member join or leave
+fn greet_member(section string, event ptr) -> int:
+  set channel: cfg_text(section + ".channel_id")
+  if: not cfg_flag(section + ".enabled") or channel == "" or channel == "PUT_" + text_upper(section) + "_CHANNEL_ID_HERE"
+    return: 0
+  set user: json_get(event, "user")
+  set name: json_string(user, "username")
+  set text: cfg_text(section + ".embed.message")
+  set text: text_replace(text_replace(text, "%joined_user%", mention(json_string(user, "id"))), "%username%", name)
+  set title: cfg_text(section + ".embed.title")
+  set title: text_replace(text_replace(title, "%joined_user%", name), "%username%", name)
+  set embed: discord_embed(title, text, parse_colour(cfg_text(section + ".embed.colour")))
+  set picture: cfg_text(section + ".embed.thumbnail")
+  if: picture != ""
+    if: text_lower(picture) == "bot"
+      set picture: discord_avatar(json_get(discord_cache, "user"), 256)
+    else:
+      if: text_lower(picture) == "user"
+        set picture: discord_avatar(user, 256)
+    call: discord_embed_picture(embed, "thumbnail", picture)
+  if: cfg_flag(section + ".embed.image_enabled") and cfg_text(section + ".embed.image_url") != ""
+    call: discord_embed_picture(embed, "image", cfg_text(section + ".embed.image_url"))
+  set sent: discord_send_embed(channel, embed)
+  if: not discord_ok(sent)
+    call: log_line("ERROR", section + " send failed: " + discord_error(sent))
+  return: 0
+
+# ---- counting game ----
+
+global counting ptr: native_null()
+
+fn counting_start() -> int:
+  set counting: json_retain(json_object())
+  if: not cfg_flag("counting_game.enabled") or cfg_text("counting_game.channel_id") == ""
+    return: 0
+  set saved: json_parse(file_text("data/counting.json", 0))
+  if: json_kind(saved) == "object"
+    call: json_release(counting)
+    set counting: json_retain(saved)
+  return: log_line("INFO", "counting game active channel_id=" + cfg_text("counting_game.channel_id") + " count=" + json_number(counting, "count") + " high_score=" + json_number(counting, "high_score"))
+
+fn counting_save() -> int:
+  if: file_write("data/counting.json", json_write(counting, 1)) != 0
+    return: log_line("ERROR", "counting failed to save state")
+  return: 0
+
+fn counting_delete(event ptr, setting string) -> int:
+  if: cfg_flag("counting_game." + setting)
+    call: discord_delete_message(json_string(event, "channel_id"), json_string(event, "id"))
+  return: 0
+
+fn counting_message(event ptr) -> int:
+  set author: json_get(event, "author")
+  set channel: json_string(event, "channel_id")
+  if: not cfg_flag("counting_game.enabled") or channel == "" or channel != cfg_text("counting_game.channel_id") or json_flag(author, "bot")
+    return: 0
+  set who: mention(json_string(author, "id"))
+  set typed: text_trim(json_string(event, "content"), "")
+  if: not text_is_int(typed)
+    if: cfg_flag("counting_game.delete_non_numbers")
+      call: counting_delete(event, "delete_non_numbers")
+      call: send_temp(channel, who + " Only numbers allowed in this channel!", 5)
+    return: 0
+  set number: text_to_int(typed)
+  set count: json_number(counting, "count")
+  set high: json_number(counting, "high_score")
+  set expected: count + 1
+  if: json_string(author, "id") == json_string(counting, "last_user_id")
+    call: counting_delete(event, "delete_wrong")
+    return: send_temp(channel, who + " You wrote the last number! Wait for someone else to count before you go again.", 7)
+  if: number != expected
+    if: not cfg_flag("counting_game.fail_resets")
+      call: counting_delete(event, "delete_wrong")
+      return: send_temp(channel, who + " Wrong number! The next number is **" + expected + "**, not " + number + ".", 7)
+    if: count > high
+      set high: count
+    call: json_set_int(counting, "high_score", high)
+    call: json_set_int(counting, "count", 0)
+    call: json_set_text(counting, "last_user_id", "")
+    call: counting_save()
+    call: counting_delete(event, "delete_wrong")
+    call: discord_send_text(channel, who + " wrote **" + number + "** but the next number was **" + expected + "**. The count resets to **0**!\nCount got to **" + count + "**. High score: **" + high + "**. Start again from **1**!")
+    return: 0
+  call: json_set_int(counting, "count", number)
+  call: json_set_text(counting, "last_user_id", json_string(author, "id"))
+  if: number > high
+    call: json_set_int(counting, "high_score", number)
+  call: counting_save()
+  call: discord_react(channel, json_string(event, "id"), "✅")
+  if: mod(number, 100) == 0
+    call: discord_send_text(channel, "🎉 **" + number + "!** Amazing counting everyone!")
+  else:
+    if: number > high and number > 1 and mod(number, 10) == 0
+      call: discord_send_text(channel, "📈 New high score: **" + number + "**!")
+  return: 0
+
+# ---- invites ----
+
+# guild id -> {invite code: uses}
+global invite_uses ptr: native_null()
+
+fn invites_remember(guild string) -> int:
+  set listed: discord_fetch_invites(guild)
+  if: listed == native_null()
+    return: log_line("ERROR", "failed to fetch invites guild_id=" + guild)
+  return: json_set(invite_uses, guild, invites_count(listed))
+
+fn invites_count(listed ptr) -> ptr:
+  set uses: json_object()
+  set i: 0
+  while: i < json_size(listed)
+    call: json_set_int(uses, json_string(json_item(listed, i), "code"), json_number(json_item(listed, i), "uses"))
+    set i: i + 1
+  return: uses
+
+# The invite whose use count went up belongs to whoever brought the member in.
+fn invites_joined(event ptr) -> int:
+  if: json_flag(json_get(event, "user"), "bot")
+    return: 0
+  set guild: guild_of(event)
+  set listed: discord_fetch_invites(guild)
+  if: listed == native_null()
+    return: log_line("ERROR", "failed to fetch invites on member join guild_id=" + guild)
+  set old: json_get(invite_uses, guild)
+  set inviter: ""
+  set i: 0
+  while: i < json_size(listed)
+    set invite: json_item(listed, i)
+    if: json_number(invite, "uses") > json_number(old, json_string(invite, "code")) and json_has(invite, "inviter")
+      set inviter: json_string(json_get(invite, "inviter"), "id")
+    set i: i + 1
+  call: json_set(invite_uses, guild, invites_count(listed))
+  if: inviter == ""
+    return: 0
+  set counts: json_get(guild_state(guild), "invite_counts")
+  call: json_set_int(counts, inviter, json_number(counts, inviter) + 1)
+  call: guild_save(guild)
+  return: 1
+
+fn invites_commands(commands ptr) -> int:
+  set show: discord_command(commands, "invites", "Check how many invites a member has", "")
+  call: discord_option(show, 6, "user", "User to check (defaults to yourself)", 0)
+  set reset: discord_command(commands, "resetinvites", "Reset a member's invite count to zero (admin only)", "")
+  call: discord_option(reset, 6, "user", "User whose invites to reset", 1)
+  return: 0
+
+fn invites_show(event ptr) -> int:
+  set user: discord_user(event)
+  if: discord_has_option(event, "user")
+    set user: discord_resolved(event, "users", discord_option_text(event, "user", ""))
+  set id: json_string(user, "id")
+  set count: json_number(json_get(guild_state(guild_of(event)), "invite_counts"), id)
+  set embed: discord_embed("Invite Tracker", mention(id) + " has **" + count + "** invite(s).", 5793266)
+  call: discord_embed_picture(embed, "thumbnail", discord_avatar(user, 64))
+  return: respond_embed(event, embed, 0)
+
+fn invites_reset(event ptr) -> int:
+  if: not is_admin(event)
+    return: respond(event, "You need administrator permissions to reset invites.", 1)
+  set user: discord_option_text(event, "user", "")
+  set guild: guild_of(event)
+  call: json_set_int(json_get(guild_state(guild), "invite_counts"), user, 0)
+  set problem: guild_save(guild)
+  if: problem != ""
+    return: respond(event, "Failed to save: " + problem, 1)
+  return: respond(event, "Reset invites for " + mention(user) + " to **0**.", 0)
+
+fn community_start() -> int:
+  set invite_uses: json_retain(json_object())
+  return: counting_start()

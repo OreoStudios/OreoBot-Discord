@@ -1,0 +1,30 @@
+{
+  "guild_id": "300000000000000001",
+  "ticket_runtime": {
+    "panel_message_id": "",
+    "ticket_counter": 0,
+    "open_tickets": {}
+  },
+  "commissions_runtime": {
+    "enabled": false,
+    "commission_counter": 0,
+    "invoice_counter": 0,
+    "services": [],
+    "open_commissions": {},
+    "invoices": []
+  },
+  "warnings": {},
+  "autorole": {
+    "enabled": false,
+    "role_id": ""
+  },
+  "role_menus": [],
+  "giveaways": [],
+  "invite_counts": {
+    "200000000000000005": 0
+  },
+  "no_ping": {
+    "bypass_users": {}
+  },
+  "link_filter": {}
+}
