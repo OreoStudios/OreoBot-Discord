@@ -1,0 +1,5 @@
+{
+  "discord": {"token": "test-token", "guild_id": "300000000000000001"},
+  "permissions": {"admin_roles": ["Boss"], "moderator_roles": [], "dj_roles": []},
+  "minecraft": {"enabled": true, "rcon_ip": "127.0.0.1", "rcon_port": 25599, "rcon_password": "secret"}
+}

@@ -1,0 +1,12 @@
+# The bridge alone, limited to one chat channel, without the Minecraft section.
+before relay up 5673 5672
+before chat watch
+slash mc.status
+slash mc.link
+channel 400000000000000005
+message 200000000000000007 nobody is linked
+chat send CHANMSG;;s1;;u;;{server};;{Alex};;{gLOBAL};;{{"text":"right channel"}}
+chat send CHANMSG;;s1;;u;;{server};;{Alex};;{staff};;{{"text":"wrong channel"}}
+chat send CHANMSG;;s1;;u;;{server};;{Alex};;{global};;{<b>plain</b> §ctext}
+chat send s1;;u;;{Alex};;{{"text":"old format"}}
+event GUILD_BAN_ADD {"guild_id":"300000000000000001","user":{"id":"200000000000000007","username":"seven"}}

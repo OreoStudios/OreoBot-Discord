@@ -1,0 +1,60 @@
+# Chat, bans and lost connections between Discord and Minecraft.
+before rcon up secret
+before relay up 5673 5672
+before chat watch
+channel 400000000000000005
+message 200000000000000007 hello "there" \ back\nsecond line	tab é <@200000000000000001> @everyone
+message 200000000000000007    
+message 200000000000000002 not linked
+channel 400000000000000001
+message 200000000000000007 another channel
+event MESSAGE_CREATE {"id":"700000000000000901","guild_id":"300000000000000001","channel_id":"400000000000000005","content":"bot","author":{"id":"200000000000000007","username":"b","bot":true}}
+event MESSAGE_CREATE {"id":"700000000000000902","guild_id":"300000000000000001","channel_id":"400000000000000005","content":"hook","webhook_id":"77","author":{"id":"200000000000000007","username":"b"}}
+
+# Old format: server;;uuid;;player;;component, or with prefix and message.
+chat send s1;;u;;{Alex};;{{"text":"Hi ","extra":[{"text":"all","extra":[{"text":"!"}]},"skipped",{"nope":1}]}}
+chat send s1;;u;;{Seven};;{{"text":"I am linked"}}
+chat send s1;;u;;{Alex};;{§aGreen <red>red</red> a < b §}
+chat send s1;;u;;{Alex};;{server};;{ [VIP] };;{raw §atext}
+chat send s1;;u;;{Alex};;{server};;{};;{no prefix}
+chat send s1;;u;;{Alex};;{{"text":"five"}};;{x}
+chat send s1;;u;;{Alex};;{};;{};;{a};;{b}
+chat send s1;;u;;{Alex}
+chat send s1;;u;;{};;{{"text":"nobody"}}
+chat send s1;;u;;{Alex};;{{"text":""}}
+chat send s1;;u;;{Alex};;{null}
+chat send s1;;u;;{Alex};;***
+chat send DISCORD;;u;;{Alex};;{{"text":"echo"}}
+chat send CTRL;;MUTE;;s1;;u
+chat send CHANSYS;;x;;y;;z
+chat send nonsense
+# Nobody in the game can ping everyone or a role.
+chat send s1;;u;;{Alex};;{{"text":"@everyone @here <@&500000000000000010> <@200000000000000001>"}}
+
+# Channel format, with any channel accepted.
+chat send CHANMSG;;s1;;u;;{server};;{Alex};;{global};;{{"text":"on global"}}
+chat send CHANMSG;;DISCORD;;u;;{server};;{Alex};;{global};;{{"text":"echo"}}
+chat send CHANMSG;;s1;;u;;{server};;{Alex};;{global}
+once POST /channels/400000000000000005/messages 403 {"message":"Missing Access","code":50001}
+chat send s1;;u;;{Alex};;{{"text":"refused"}}
+chat send s1;;u;;{Alex};;{{"text":"still here"}}
+
+# Bans follow a linked member.
+event GUILD_BAN_ADD {"guild_id":"300000000000000001","user":{"id":"200000000000000007","username":"seven"}}
+event GUILD_BAN_REMOVE {"guild_id":"300000000000000001","user":{"id":"200000000000000007","username":"seven"}}
+event GUILD_BAN_ADD {"guild_id":"300000000000000001","user":{"id":"200000000000000002","username":"plain"}}
+event GUILD_BAN_REMOVE {"guild_id":"300000000000000001","user":{"id":"200000000000000002","username":"plain"}}
+rcon down
+wait 300
+event GUILD_BAN_ADD {"guild_id":"300000000000000001","user":{"id":"200000000000000007","username":"seven"}}
+event GUILD_BAN_REMOVE {"guild_id":"300000000000000001","user":{"id":"200000000000000007","username":"seven"}}
+
+# The connection is cut and comes back.
+relay down 5673
+wait 1000
+channel 400000000000000005
+message 200000000000000007 lost
+relay up 5673 5672
+wait 11000
+message 200000000000000007 after the break
+chat send s1;;u;;{Alex};;{{"text":"after the break"}}

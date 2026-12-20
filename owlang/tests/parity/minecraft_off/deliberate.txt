@@ -1,0 +1,9 @@
+DIFFERENT at: chat send CHANMSG;;s1;;u;;{server};;{Alex};;{gLOBAL};;{{"text":"right channel"}}
+  first : POST /channels/400000000000000005/messages {"content":"**Alex**: right channel"}
+  second: POST /channels/400000000000000005/messages {"allowed_mentions":{"parse":["users"]},"content":"**Alex**: right channel"}
+DIFFERENT at: chat send CHANMSG;;s1;;u;;{server};;{Alex};;{global};;{<b>plain</b> §ctext}
+  first : POST /channels/400000000000000005/messages {"content":"**Alex**: plain tex"}
+  second: POST /channels/400000000000000005/messages {"allowed_mentions":{"parse":["users"]},"content":"**Alex**: plain tex"}
+DIFFERENT at: chat send s1;;u;;{Alex};;{{"text":"old format"}}
+  first : POST /channels/400000000000000005/messages {"content":"**Alex**: old format"}
+  second: POST /channels/400000000000000005/messages {"allowed_mentions":{"parse":["users"]},"content":"**Alex**: old format"}

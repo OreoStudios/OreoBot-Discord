@@ -70,6 +70,7 @@ fn store_file(name string) -> string:
 fn store_read_file(name string) -> ptr:
   set doc: json_parse(file_text(store_file(name), 0))
   if: json_kind(doc) != "array"
+    call: set_aside(store_file(name))
     return: json_array()
   return: doc
 

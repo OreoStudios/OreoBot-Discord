@@ -3,6 +3,7 @@
 # original Go bot did. Run as root in a throwaway container: it points the API
 # hosts at a local mock through /etc/hosts and a self-signed certificate.
 #   run.sh <oreobot> <parity tool> [scenario ...]
+#   PART=2/3 run.sh ...           plays the second third of the scenarios
 #   RECORD=<Go bot> run.sh ...    records expected/ again with the Go bot
 set -u
 bot=$(realpath "$1"); tool=$(realpath "$2"); shift 2
@@ -25,11 +26,14 @@ fi
 socat OPENSSL-LISTEN:443,cert=$tls/all.pem,verify=0,fork,reuseaddr TCP:127.0.0.1:8099 2> /dev/null &
 proxy=$!
 trap 'kill $proxy' EXIT
+# Debian's libmongoc is not built for ThreadSanitizer, so its own locks look like races.
+export TSAN_OPTIONS=ignore_noninstrumented_modules=1
 sleep 0.3
 
 # play <program> <scenario directory> <result directory>
 play() {
   rm -rf "$3"; mkdir -p "$3/run"
+  [ ! -f "$2/setup.sh" ] || bash "$2/setup.sh" > "$3/setup.txt" 2>&1 || { cat "$3/setup.txt"; return 1; }
   cp "$2/config.json" "$here/../../lang.yml" "$3/run/"
   [ -d "$2/files" ] && cp -r "$2/files/." "$3/run/"
   cd "$3/run" || exit 2
@@ -45,8 +49,10 @@ play() {
   ! grep -q 'Sanitizer\|runtime error:' "$3/bot.txt"
 }
 
+all=$(ls "$here/parity")
+[ -z "${PART:-}" ] || all=$(echo "$all" | awk "NR % ${PART#*/} == ${PART%/*} % ${PART#*/}")
 failed=0
-for name in ${*:-$(ls "$here/parity")}; do
+for name in ${*:-$all}; do
   scenario=$here/parity/$name; out=$work/$name
   if [ -n "${RECORD:-}" ]; then
     play "$(realpath "$RECORD")" "$scenario" "$out" || failed=1
@@ -54,11 +60,19 @@ for name in ${*:-$(ls "$here/parity")}; do
     cp "$out/log" "$scenario/expected/"; [ -d "$out/run/data" ] && cp -r "$out/run/data" "$scenario/expected/"
     echo "recorded $name"; continue
   fi
-  if play "$bot" "$scenario" "$out" && "$tool" compare "$scenario/expected/log" "$out/log" > "$out/diff.txt" &&
-    { [ ! -d "$scenario/expected/data" ] || "$tool" data "$scenario/expected/data" "$out/run/data" >> "$out/diff.txt"; }; then
-    echo "ok      $name: $(tail -n 2 "$out/diff.txt" | tr '\n' ' ')"
+  if ! play "$bot" "$scenario" "$out"; then
+    failed=1; echo "FAILED  $name"; tail -n 60 "$out/bot.txt"; continue
+  fi
+  "$tool" compare "$scenario/expected/log" "$out/log" > "$out/diff.txt"
+  [ ! -d "$scenario/expected/data" ] || "$tool" data "$scenario/expected/data" "$out/run/data" >> "$out/diff.txt"
+  # Deliberate changes are listed in the scenario, word for word; anything else fails.
+  grep -v '^steps \|^data differences ' "$out/diff.txt" > "$out/found.txt"
+  [ -z "${ACCEPT:-}" ] || { rm -f "$scenario/deliberate.txt"; [ ! -s "$out/found.txt" ] || cp "$out/found.txt" "$scenario/deliberate.txt"; }
+  allowed=$scenario/deliberate.txt; [ -f "$allowed" ] || allowed=/dev/null
+  if diff "$allowed" "$out/found.txt" > "$out/unexpected.txt"; then
+    echo "ok      $name: $(tail -n 2 "$out/diff.txt" | tr '\n' ' ')$([ $allowed = /dev/null ] || echo '(all deliberate)')"
   else
-    failed=1; echo "FAILED  $name"; cut -c 1-1500 "$out/diff.txt" 2> /dev/null; tail -n 60 "$out/bot.txt"
+    failed=1; echo "FAILED  $name"; cut -c 1-1500 "$out/unexpected.txt"; tail -n 60 "$out/bot.txt"
   fi
 done
 exit $failed

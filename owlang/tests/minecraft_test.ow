@@ -1,0 +1,108 @@
+import "../modules/Minecraft.ow"
+
+# Parts of the Minecraft feature that parity scripts cannot reach. With an AMQP
+# address as argument it also checks the mute payloads on a real RabbitMQ server.
+global failures int: 0
+
+fn same(got string, want string, what string) -> int:
+  if: got != want
+    print: "FAIL " + what + ": got " + got + ", want " + want
+    set failures: failures + 1
+  return: 0
+
+fn test_player_names() -> int:
+  call: same(minecraft_player_name("Steve"), "Steve", "name")
+  call: same(minecraft_player_name("Steve Jobs"), "SteveJobs", "name with a space")
+  call: same(minecraft_player_name(""), "", "empty name")
+  call: same(minecraft_player_name("thisnameiswaytooolong"), "", "long name")
+  call: same(minecraft_player_name("exactly16chars!!"), "", "16 characters")
+  return: same(minecraft_player_name("valid_name_"), "valid_name_", "underscores")
+
+fn test_codes() -> int:
+  set seen: json_object()
+  set i: 0
+  while: i < 100
+    set code: minecraft_code()
+    if: not regex_test("^[A-HJ-NP-Z2-9]{6}$", code)
+      call: same(code, "six letters or digits", "code")
+    call: json_set_int(seen, code, 1)
+    set i: i + 1
+  if: json_size(seen) < 90
+    call: same("" + json_size(seen), "90 or more", "different codes")
+  return: 0
+
+fn test_components() -> int:
+  call: same(bridge_plain("{\"text\":\"a\",\"extra\":[{\"text\":\"b\",\"extra\":[{\"text\":\"c\"}]},\"d\",5]}"), "abc", "nested component")
+  call: same(bridge_plain("[\"a\"]"), "[\"a\"]", "component list")
+  call: same(bridge_plain("§aGreen §lbold§"), "Green bold", "colours")
+  call: same(bridge_plain("<red>hi</red> 1 < 2"), "hi 1 < 2", "tags")
+  # The Go bot counts bytes here and loses the h.
+  call: same(bridge_plain("<é>hi"), "hi", "tag with an accent")
+  call: same(json_write(bridge_fields("a;;b;;c;;d", 3), 0), "[\"a\",\"b\",\"c;;d\"]", "fields")
+  return: same(bridge_escape("a\"\\\n\r\t"), "a\\\"\\\\\\n\\r\\t", "escapes")
+
+fn test_restart() -> int:
+  call: mclinks_start_files()
+  call: mclinks_offer("OLDER2", "1", "9", time_now() + 600.0)
+  call: mclinks_offer("LATER3", "2", "9", time_now() - 1.0)
+  # A new start knows the offered codes, but not those whose time is over.
+  call: mclinks_start_files()
+  call: file_write(mclinks_code_path("OLDER2"), "{\"uuid\":\"u\",\"username\":\"n\",\"confirmed\":true}")
+  call: file_write(mclinks_code_path("NOBODY"), "{\"uuid\":\"u\",\"username\":\"n\",\"confirmed\":true}")
+  set found: mclinks_confirmed()
+  call: same(json_write(found, 0), "[{\"discord_id\":\"1\",\"uuid\":\"u\",\"username\":\"n\",\"source\":\"OLDER2\"}]", "confirmed after a restart")
+  call: same("" + json_size(mclinks_confirmed()), "1", "still there until it is done")
+  call: mclinks_done(json_item(found, 0))
+  call: same(json_write(file_list("data/mc_links/pending"), 0), "[]", "handled codes are gone")
+  call: same(mclinks_start_mongo("", "x"), "database.mongodb.uri and database.mongodb.database must be set in config.json to use link_backend=mongodb", "no database address")
+  return: same(mclinks_delete("404"), "remove data/mc_links/404.json: no such file or directory", "delete nothing")
+
+fn next_payload(watch ptr) -> string:
+  if: amqp_receive(watch, 5000.0) != 1
+    return: "nothing"
+  return: amqp_text(watch)
+
+fn test_mutes(url string) -> int:
+  set config: json_retain(json_object())
+  call: cfg_set("chat_bridge.enabled", json_bool(1))
+  call: cfg_set("chat_bridge.mod_sync", json_bool(1))
+  call: cfg_set("chat_bridge.rabbitmq_uri", json_text(url))
+  set link: json_parse("{\"discord_id\":\"7\",\"uuid\":\"uuid-7\",\"username\":\"Seven\"}")
+  call: mclinks_save(link)
+  set watch: amqp_connect(url, 5000)
+  call: amqp_exchange(watch, "chat_sync", "fanout", "")
+  set queue: amqp_queue(watch, "", "exclusive")
+  call: amqp_bind(watch, queue, "chat_sync", "")
+  call: amqp_consume(watch, queue, 1, 0)
+  call: bridge_start()
+  call: minecraft_mute_changed("7", 1, 1700000000.25, "spam; \"é\"", "admin")
+  call: same(next_payload(watch), "CTRL;;MUTE;;DISCORD;;uuid-7;;1700000000250;;c3BhbTsgIsOpIg==;;YWRtaW4=", "mute")
+  call: minecraft_mute_changed("8", 1, 1700000000.0, "not linked", "admin")
+  call: minecraft_mute_changed("7", 0, 0.0, "", "admin")
+  call: same(next_payload(watch), "CTRL;;UNMUTE;;DISCORD;;uuid-7", "unmute")
+  # Another program on the same exchange broke the channel: a mute still arrives.
+  call: amqp_exchange(bridge_out, "chat_sync", "topic", "")
+  call: same("" + amqp_connected(bridge_out), "0", "connection lost")
+  call: minecraft_mute_changed("7", 1, 1700000000.0, "r", "m")
+  call: same(next_payload(watch), "CTRL;;MUTE;;DISCORD;;uuid-7;;1700000000000;;cg==;;bQ==", "mute after a lost connection")
+  call: cfg_set("chat_bridge.mod_sync", json_bool(0))
+  call: minecraft_mute_changed("7", 0, 0.0, "", "admin")
+  set quiet: amqp_receive(watch, 500.0)
+  call: same("" + quiet, "0", "mod_sync off")
+  call: bridge_stop()
+  return: amqp_close(watch)
+
+main:
+  call: runtime_start()
+  call: test_player_names()
+  call: test_codes()
+  call: test_components()
+  call: test_restart()
+  set url: json_as_text(json_item(process_args(), 1))
+  if: url != ""
+    call: test_mutes(url)
+  call: pool_release(0)
+  if: failures > 0
+    print: "failures: " + failures
+    return: 1
+  print: "MINECRAFT_PASS"

@@ -18,15 +18,25 @@ jobs:
       fail-fast: false
       matrix:
         sanitizer: ['address,undefined', 'thread', '']
+        part: [1, 2, 3] # each plays a third of the scenarios
     env:
       SAN: ${{ matrix.sanitizer }}
+      PART: ${{ matrix.part }}/3
       OWLANG: ${{ github.workspace }}/.build/ow-lang
     steps:
       - name: Install git
         run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git
       - uses: actions/checkout@v4
       - name: Install the build packages
-        run: apt-get install -y --no-install-recommends $(cat owlang/packages.txt) socat openssl
+        run: apt-get install -y --no-install-recommends $(cat owlang/packages.txt) socat openssl procps
+      - name: Install RabbitMQ and MongoDB for the Minecraft scenarios
+        # Debian has the MongoDB client library but no server.
+        run: |
+          apt-get install -y --no-install-recommends curl gnupg rabbitmq-server
+          curl -fsSL https://pgp.mongodb.com/server-8.0.asc | gpg --dearmor -o /usr/share/keyrings/mongodb.gpg
+          echo "deb [signed-by=/usr/share/keyrings/mongodb.gpg] https://repo.mongodb.org/apt/debian bookworm/mongodb-org/8.0 main" > /etc/apt/sources.list.d/mongodb.list
+          apt-get update
+          apt-get install -y --no-install-recommends mongodb-org-server
       - name: Read the pinned compiler version
         id: pin
         run: sed -n '/name. "owsystem"/,$s/.*commit. "\(.*\)"/commit=\1/p' owlang/dependencies.lock.yml >> "$GITHUB_OUTPUT"
@@ -47,24 +57,27 @@ jobs:
           sh owlang/build.sh owlang/main.ow /tmp/oreobot
           sh owlang/build.sh owlang/tests/parity.ow /tmp/parity
       - name: Unit tests
+        if: matrix.part == 1
         run: |
           for test in owlang/tests/*_test.ow; do
             name=$(basename "$test" .ow)
             sh owlang/build.sh "$test" "/tmp/$name"
             mkdir -p "/tmp/run/$name"
+            ln -sfn "$PWD/owlang" "/tmp/run/$name/owlang" # recorded data
             (cd "/tmp/run/$name" && "/tmp/$name")
           done
       - name: Check that the build is reproducible
-        if: matrix.sanitizer == ''
+        if: matrix.sanitizer == '' && matrix.part == 1
         run: |
           sh owlang/build.sh owlang/main.ow /tmp/again/oreobot
           cmp /tmp/oreobot /tmp/again/oreobot
       - name: Compare with the Go bot
         run: owlang/tests/run.sh /tmp/oreobot /tmp/parity
       - name: Options, exit codes and shutdown
+        if: matrix.part == 1
         run: owlang/tests/cli.sh /tmp/oreobot /tmp/parity
       - uses: actions/upload-artifact@v4
-        if: matrix.sanitizer == ''
+        if: matrix.sanitizer == '' && matrix.part == 1
         with:
           name: oreobot-linux-amd64
           path: /tmp/oreobot
