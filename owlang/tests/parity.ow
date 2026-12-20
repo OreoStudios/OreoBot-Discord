@@ -1,0 +1,563 @@
+import "@owcord/native/testing/MockDiscord.ow"
+
+# Compares two bots by what they send. See tests/README.md.
+#   parity record <script> <log>   plays a script against whichever bot connects
+#   parity compare <log> <log>     reports every difference, exit 1 if any
+#   parity data <dir> <dir>        compares the JSON files two bots left behind
+global script_vars ptr: native_null()
+global script_member string: "{\"user\":{\"id\":\"200000000000000001\",\"username\":\"admin\",\"discriminator\":\"0\",\"avatar\":\"\"},\"roles\":[],\"permissions\":\"8\",\"joined_at\":\"2024-01-01T00:00:00Z\"}"
+global script_guild string: "300000000000000001"
+global script_channel string: "400000000000000001"
+global script_counter int: 0
+global log_text ptr: native_null()
+global log_seen int: 0
+global differences int: 0
+
+global scrubs ptr: native_null()
+
+fn note(line string) -> int:
+  return: blob_append_text(log_text, line + "\n")
+
+# ---- playing a script ----
+
+fn expand(line string) -> string:
+  set names: json_keys(script_vars)
+  set i: 0
+  while: i < json_size(names)
+    set name: json_as_text(json_item(names, i))
+    set line: text_replace(line, "${" + name + "}", json_string(script_vars, name))
+    set i: i + 1
+  return: line
+
+fn word(line string) -> string:
+  set at: text_find(line, " ", 0)
+  if: at < 0
+    return: line
+  return: text_sub(line, 0, at)
+
+fn rest(line string) -> string:
+  set at: text_find(line, " ", 0)
+  if: at < 0
+    return: ""
+  return: text_trim(text_sub(line, at + 1, -1), "")
+
+# Waits until the bot has been quiet for a moment, then logs what it sent.
+fn settle(quiet float) -> int:
+  set last: json_size(mock_requests)
+  set until: time_now() + quiet / 1000.0
+  while: time_now() < until
+    call: task_sleep(20.0)
+    if: json_size(mock_requests) != last
+      set last: json_size(mock_requests)
+      set until: time_now() + quiet / 1000.0
+  while: log_seen < last
+    set hit: json_item(mock_requests, log_seen)
+    set line: json_object()
+    call: json_set(line, "route", json_get(hit, "route"))
+    call: json_set(line, "body", json_get(hit, "body"))
+    call: json_set(line, "reason", json_get(hit, "reason"))
+    if: json_has(hit, "multipart")
+      call: json_set(line, "files", uploaded(json_string(hit, "multipart")))
+    call: note(json_write(line, 0))
+    set log_seen: log_seen + 1
+  return: 0
+
+# File names and contents of a multipart body.
+fn uploaded(raw string) -> ptr:
+  set found: regex_find("filename=\"([^\"]*)\"[\\s\\S]*?\\r\\n\\r\\n([\\s\\S]*?)\\r\\n--", raw, 0)
+  set out: json_array()
+  set i: 0
+  while: i < json_size(found)
+    call: json_push_text(out, json_as_text(json_item(json_item(found, i), 1)) + ": " + json_as_text(json_item(json_item(found, i), 2)))
+    set i: i + 1
+  return: out
+
+fn interaction(kind int, data ptr) -> int:
+  set script_counter: script_counter + 1
+  set event: json_object()
+  call: json_set_text(event, "id", "5000000000000" + text_pad(script_counter, 5))
+  call: json_set_text(event, "application_id", "100")
+  call: json_set_int(event, "type", kind)
+  call: json_set_int(event, "version", 1)
+  call: json_set_text(event, "token", "token" + script_counter)
+  call: json_set_text(event, "guild_id", script_guild)
+  call: json_set_text(event, "channel_id", script_channel)
+  call: json_set_text(event, "locale", "en-US")
+  call: json_set(event, "member", json_parse(script_member))
+  call: json_set(event, "data", data)
+  if: kind == 3
+    set message: json_parse(text_replace("{\"id\":\"600000000000000001\",\"channel_id\":\"CH\",\"author\":{\"id\":\"100\",\"bot\":true,\"username\":\"OreoBot\"},\"content\":\"\",\"embeds\":[],\"components\":[]}", "CH", script_channel))
+    if: json_has(script_vars, "message")
+      set message: json_parse(json_string(script_vars, "message"))
+    call: json_set(event, "message", message)
+  return: mock_dispatch("INTERACTION_CREATE", json_write(event, 0))
+
+# Discord's option form from {"name": value}; "sub command" names nest.
+fn options(command string, values ptr, resolved ptr) -> ptr:
+  set list: json_array()
+  set keys: json_keys(values)
+  set i: 0
+  while: i < json_size(keys)
+    set name: json_as_text(json_item(keys, i))
+    set value: json_get(values, name)
+    set option: json_object()
+    set kind: 3
+    switch: json_kind(value)
+      case "int":
+        set kind: 4
+      case "bool":
+        set kind: 5
+      case "float":
+        set kind: 10
+      case "object":
+        # {"user": "id"}, {"channel": "id"}, {"role": "id"}, {"typing": "text"}
+        set what: json_as_text(json_item(json_keys(value), 0))
+        set value: json_get(value, what)
+        switch: what
+          case "user":
+            set kind: 6
+            call: json_set(discord_child(resolved, "users"), json_as_text(value), person(json_as_text(value)))
+            call: json_set(discord_child(resolved, "members"), json_as_text(value), json_parse("{\"roles\":[],\"permissions\":\"0\"}"))
+          case "channel":
+            set kind: 7
+            set place: json_object()
+            call: json_set(place, "id", value)
+            call: json_set_text(place, "name", "channel")
+            call: json_set_int(place, "type", 0)
+            call: json_set(discord_child(resolved, "channels"), json_as_text(value), place)
+          case "role":
+            set kind: 8
+            set role: json_object()
+            call: json_set(role, "id", value)
+            call: json_set_text(role, "name", "role")
+            call: json_set(discord_child(resolved, "roles"), json_as_text(value), role)
+          default:
+            call: json_set_bool(option, "focused", 1)
+      default:
+        set kind: 3
+    call: json_set_text(option, "name", name)
+    call: json_set_int(option, "type", kind)
+    call: json_set(option, "value", value)
+    call: json_push(list, option)
+    set i: i + 1
+  if: command == ""
+    return: list
+  set sub: json_object()
+  call: json_set_text(sub, "name", command)
+  call: json_set_int(sub, "type", 1)
+  call: json_set(sub, "options", list)
+  set outer: json_array()
+  call: json_push(outer, sub)
+  return: outer
+
+fn discord_child(owner ptr, key string) -> ptr:
+  if: not json_has(owner, key)
+    call: json_set(owner, key, json_object())
+  return: json_get(owner, key)
+
+fn person(id string) -> ptr:
+  set user: json_object()
+  call: json_set_text(user, "id", id)
+  call: json_set_text(user, "username", "user" + text_sub(id, len(id) - 2, 2))
+  call: json_set_text(user, "discriminator", "0")
+  call: json_set_text(user, "avatar", "")
+  return: user
+
+fn play(line string) -> int:
+  set verb: word(line)
+  set args: rest(line)
+  switch: verb
+    case "let":
+      return: json_set_text(script_vars, word(args), rest(args))
+    case "member":
+      set script_member: args
+      return: 0
+    case "channel":
+      set script_channel: args
+      return: 0
+    case "answer":
+      return: script_answer(args, 0)
+    case "once":
+      return: script_answer(args, 1)
+    case "file":
+      # file data/x.json {...}: written into the directory of the bot
+      call: file_write(word(args), rest(args))
+      return: 0
+    case "event":
+      call: mock_dispatch(word(args), rest(args))
+    case "slash":
+      # slash name[.sub] {options}
+      set parts: text_split(word(args), ".")
+      call: slash(2, json_as_text(json_item(parts, 0)), json_as_text(json_item(parts, 1)), rest(args))
+    case "typing":
+      set parts: text_split(word(args), ".")
+      call: slash(4, json_as_text(json_item(parts, 0)), json_as_text(json_item(parts, 1)), rest(args))
+    case "button":
+      set data: json_object()
+      call: json_set_text(data, "custom_id", args)
+      call: json_set_int(data, "component_type", 2)
+      call: interaction(3, data)
+    case "select":
+      # select custom_id ["value"]
+      set data: json_object()
+      call: json_set_text(data, "custom_id", word(args))
+      call: json_set_int(data, "component_type", 3)
+      call: json_set(data, "values", json_parse(rest(args)))
+      call: interaction(3, data)
+    case "modal":
+      # modal custom_id {"field": "text"}
+      set data: json_object()
+      call: json_set_text(data, "custom_id", word(args))
+      set fields: json_parse(rest(args))
+      set keys: json_keys(fields)
+      set i: 0
+      while: i < json_size(keys)
+        set input: json_object()
+        call: json_set_int(input, "type", 4)
+        call: json_set(input, "custom_id", json_item(keys, i))
+        call: json_set(input, "value", json_get(fields, json_as_text(json_item(keys, i))))
+        call: json_push(json_get(discord_row(data), "components"), input)
+        set i: i + 1
+      call: interaction(5, data)
+    case "message":
+      # message author-id text
+      set script_counter: script_counter + 1
+      set event: json_object()
+      call: json_set_text(event, "id", "7000000000000" + text_pad(script_counter, 5))
+      call: json_set_text(event, "guild_id", script_guild)
+      call: json_set_text(event, "channel_id", script_channel)
+      call: json_set_text(event, "content", text_replace(rest(args), "\\n", "\n"))
+      call: json_set(event, "author", person(word(args)))
+      call: json_set_text(event, "timestamp", "2024-01-01T00:00:00Z")
+      call: json_set(event, "member", json_parse("{\"roles\":[],\"joined_at\":\"2024-01-01T00:00:00Z\"}"))
+      call: json_set(event, "mentions", json_array())
+      call: json_set(event, "mention_roles", json_array())
+      call: json_set(event, "attachments", json_array())
+      call: json_set(event, "embeds", json_array())
+      call: mock_dispatch("MESSAGE_CREATE", json_write(event, 0))
+    case "request":
+      # request METHOD url {"headers": "A: b", "body": "..."}
+      set url: rest(args)
+      set extra: json_parse(rest(url))
+      set reply: http_text(word(args), word(url), json_string(extra, "headers"), json_string(extra, "body"))
+      call: note("{\"route\":\"reply " + http_status(reply) + "\",\"body\":" + json_write(json_text(http_body(reply)), 0) + "}")
+    case "commands":
+      # compare the registered commands too
+      call: note("COMMANDS")
+      return: 0
+    case "scrub":
+      # scrub pattern: both bots' texts matching it count as equal
+      call: note("SCRUB " + args)
+      return: 0
+    case "capture":
+      # capture name pattern: group 1 in the newest request that matches
+      set i: json_size(mock_requests) - 1
+      while: i >= 0
+        set found: regex_find(rest(args), json_string(json_item(mock_requests, i), "route") + " " + json_string(json_item(mock_requests, i), "body"), 1)
+        if: json_size(found) > 0
+          return: json_set_text(script_vars, word(args), json_as_text(json_item(json_item(found, 0), 1)))
+        set i: i - 1
+      call: log_line("ERROR", "nothing to capture: " + args)
+      return: 0
+    case "wait":
+      call: task_sleep(text_to_float(args))
+    case "reconnect":
+      call: mock_drop(4000)
+      call: task_sleep(3000.0)
+    default:
+      call: log_line("ERROR", "unknown script line: " + line)
+      call: process_exit(2)
+  return: 1
+
+fn slash(kind int, name string, sub string, text string) -> int:
+  set data: json_object()
+  set resolved: json_object()
+  call: json_set_text(data, "id", "800000000000000001")
+  call: json_set_text(data, "name", name)
+  call: json_set_int(data, "type", 1)
+  set values: json_object()
+  if: text != ""
+    set values: json_parse(text)
+    if: values == native_null()
+      call: log_line("ERROR", "bad options for " + name)
+      call: process_exit(2)
+  call: json_set(data, "options", options(sub, values, resolved))
+  call: json_set(data, "resolved", resolved)
+  return: interaction(kind, data)
+
+# answer GET /path 200 {json}
+fn script_answer(args string, once int) -> int:
+  set route: word(args) + " " + word(rest(args))
+  set tail: rest(rest(args))
+  if: once
+    return: mock_answer_once(route, text_to_int(word(tail)), rest(tail))
+  return: mock_answer(route, text_to_int(word(tail)), rest(tail))
+
+fn record(script string, log string) -> int:
+  set log_text: blob_new()
+  set script_vars: json_retain(json_object())
+  set mock_port: 8099
+  set mock_interval: 41250
+  set mock_guilds: "[{\"id\":\"" + script_guild + "\",\"unavailable\":true}]"
+  call: mock_start()
+  set lines: text_split(file_text(script, 0), "\n")
+  set until: time_now() + 60.0
+  while: mock_socket == native_null()
+    if: time_now() > until
+      call: log_line("ERROR", "no bot connected")
+      return: 2
+    call: task_sleep(20.0)
+  set i: 0
+  while: i < json_size(lines)
+    set written: text_trim(json_as_text(json_item(lines, i)), "")
+    set line: expand(written)
+    if: line != "" and text_find(line, "#", 0) != 0
+      # Answers and variables set up the next step; everything else is a step.
+      if: regex_test("^(let|member|channel|answer|once|file|scrub|capture|commands)( |$)", line)
+        call: play(line)
+      else:
+        if: i > 0 and log_seen == 0
+          call: note("STEP start")
+          call: settle(1200.0)
+        call: note("STEP " + written)
+        call: play(line)
+        call: settle(300.0)
+    set i: i + 1
+  call: file_write(log, blob_as_text(log_text))
+  return: 0
+
+# ---- comparing ----
+
+# Same meaning, same text: sorted keys, no empty members, no clock values.
+fn canonical(value ptr, strict int) -> string:
+  switch: json_kind(value)
+    case "object":
+      set keys: json_keys(value)
+      set lines: json_array()
+      set i: 0
+      while: i < json_size(keys)
+        set key: json_as_text(json_item(keys, i))
+        set inner: canonical(json_get(value, key), strict)
+        if: key == "type" and inner == "\"rich\""
+          set inner: ""
+        if: inner != "" and (strict or not regex_test("^(|null|false|0|\"\"|\\[\\]|\\{\\})$", inner))
+          call: json_push_text(lines, json_write(json_text(key), 0) + ":" + inner)
+        set i: i + 1
+      return: "{" + sorted(lines, ",") + "}"
+    case "array":
+      set out: ""
+      set i: 0
+      while: i < json_size(value)
+        if: i > 0
+          set out: out + ","
+        set out: out + canonical(json_item(value, i), strict)
+        set i: i + 1
+      return: "[" + out + "]"
+    case "string":
+      return: scrub(json_write(value, 0))
+    default:
+      return: json_write(value, 0)
+
+fn scrub(text string) -> string:
+  set text: regex_replace("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})", text, "<time>")
+  return: regex_replace("<t:\\d+(:\\w)?>", text, "<t:time$1>")
+
+fn sorted(lines ptr, between string) -> string:
+  # Insertion sort: the lists are short.
+  set i: 1
+  while: i < json_size(lines)
+    set k: i
+    while: k > 0
+      if: text_compare(json_as_text(json_item(lines, k - 1)), json_as_text(json_item(lines, k))) <= 0
+        break
+      set left: json_item(lines, k - 1)
+      call: json_put(lines, k - 1, json_item(lines, k))
+      call: json_put(lines, k, left)
+      set k: k - 1
+    set i: i + 1
+  return: text_join(lines, between)
+
+# Registered commands one by one, so a difference names the command.
+fn list_commands(sent ptr, body ptr) -> int:
+  set order: ""
+  set i: 0
+  while: i < json_size(body)
+    set name: json_string(json_item(body, i), "name")
+    set order: order + " " + name
+    call: json_push_text(sent, "COMMAND " + name + " " + canonical(json_item(body, i), 0))
+    set i: i + 1
+  return: json_push_text(sent, "COMMAND ORDER" + order)
+
+# Hides what each bot makes up for itself: see "scrub" in a script.
+fn scrubbed(text string) -> string:
+  set i: 0
+  while: i < json_size(scrubs)
+    set text: regex_replace(json_as_text(json_item(scrubs, i)), text, "<made up>")
+    set i: i + 1
+  return: text
+
+# Steps as [[title, sent lines]]. Reads change nothing, so they are not compared.
+fn steps(path string) -> ptr:
+  set out: json_array()
+  set scrubs: json_retain(json_array())
+  set file: file_text(path, 0)
+  set lines: text_split(file, "\n")
+  set sent: json_array()
+  set i: 0
+  while: i < json_size(lines)
+    set line: json_as_text(json_item(lines, i))
+    if: text_find(line, "STEP ", 0) == 0
+      set step: json_array()
+      set sent: json_array()
+      call: json_push_text(step, text_sub(line, 5, -1))
+      call: json_push(step, sent)
+      call: json_push(out, step)
+    else:
+      if: text_find(line, "SCRUB ", 0) == 0
+        call: json_push_text(scrubs, text_sub(line, 6, -1))
+      set hit: json_parse(line)
+      set route: json_string(hit, "route")
+      if: line != "" and not regex_test("^GET (/|discord)", route)
+        set body: json_parse(json_string(hit, "body"))
+        set shown: json_string(hit, "body")
+        if: body != native_null()
+          set shown: canonical(body, text_find(route, "PATCH ", 0) == 0)
+        if: shown == "{}"
+          set shown: ""
+        if: regex_test("^PUT .*/commands$", route)
+          if: text_find(file, "COMMANDS\n", 0) == 0
+            call: list_commands(sent, body)
+          set shown: ""
+        set entry: scrubbed(url_decode(route) + " " + shown)
+        if: json_string(hit, "reason") != ""
+          set entry: entry + " reason=" + url_decode(json_string(hit, "reason"))
+        if: json_size(json_get(hit, "files")) > 0
+          set entry: entry + " files=" + scrub(json_write(json_get(hit, "files"), 0))
+        call: json_push_text(sent, entry)
+    set i: i + 1
+  return: out
+
+# Method and path, or the command's name.
+fn request_key(text string) -> string:
+  set parts: text_split(text, " ")
+  return: json_as_text(json_item(parts, 0)) + " " + json_as_text(json_item(parts, 1))
+
+fn differ(title string, left string, right string) -> int:
+  set differences: differences + 1
+  print: "DIFFERENT at: " + title
+  # Long lines: only the part around the first difference.
+  set at: 0
+  while: at < len(left) and at < len(right) and text_sub(left, at, 1) == text_sub(right, at, 1)
+    set at: at + 1
+  set from: at - 200
+  if: from < 0 or len(left) + len(right) < 900
+    set from: 0
+  print: "  first : " + text_sub(left, from, 700)
+  print: "  second: " + text_sub(right, from, 700)
+  return: 0
+
+fn compare(first string, second string) -> int:
+  set a: steps(first)
+  set b: steps(second)
+  if: json_size(a) != json_size(b) or json_size(a) == 0
+    call: differ("number of steps", "" + json_size(a), "" + json_size(b))
+  set total: 0
+  set i: 0
+  while: i < json_size(a)
+    set title: json_as_text(json_item(json_item(a, i), 0))
+    set left: json_item(json_item(a, i), 1)
+    set right: json_item(json_item(b, i), 1)
+    call: sorted(left, "")
+    call: sorted(right, "")
+    # Both are sorted, so walk them together: one side lacking a request
+    # must not shift every later pair.
+    set l: 0
+    set r: 0
+    while: l < json_size(left) or r < json_size(right)
+      set x: json_as_text(json_item(left, l))
+      set y: json_as_text(json_item(right, r))
+      set total: total + 1
+      if: x == y
+        set l: l + 1
+        set r: r + 1
+      else:
+        if: request_key(x) == request_key(y)
+          call: differ(title, x, y)
+          set l: l + 1
+          set r: r + 1
+        else:
+          if: y == "" or (x != "" and text_compare(x, y) < 0)
+            call: differ(title, x, "")
+            set l: l + 1
+          else:
+            call: differ(title, "", y)
+            set r: r + 1
+    set i: i + 1
+  print: "steps " + json_size(a) + ", requests " + total + ", differences " + differences
+  return: differences > 0
+
+# What a directory holds; git does not keep empty directories.
+fn stored_files(path string) -> ptr:
+  set out: json_array()
+  set names: file_list(path)
+  set i: 0
+  while: i < json_size(names)
+    set name: json_as_text(json_item(names, i))
+    if: text_find(name, "/", 0) < 0 or json_size(stored_files(path + "/" + text_trim(name, "/"))) > 0
+      call: json_push_text(out, name)
+    set i: i + 1
+  return: out
+
+fn compare_data(first string, second string) -> int:
+  set names: stored_files(first)
+  set others: stored_files(second)
+  if: json_write(names, 0) != json_write(others, 0)
+    call: differ("files in " + first, json_write(names, 0), json_write(others, 0))
+  set i: 0
+  while: i < json_size(names)
+    set name: json_as_text(json_item(names, i))
+    if: text_find(name, "/", 0) > 0
+      call: compare_data(first + "/" + text_trim(name, "/"), second + "/" + text_trim(name, "/"))
+    else:
+      if: regex_test("\\.json$", name)
+        set left: scrubbed(canonical(json_parse(file_text(first + "/" + name, 0)), 0))
+        set right: scrubbed(canonical(json_parse(file_text(second + "/" + name, 0)), 0))
+        if: left != right
+          call: differ(name, left, right)
+      if: regex_test("\\.db$", name)
+        call: compare_database(first + "/" + name, second + "/" + name)
+    set i: i + 1
+  return: differences > 0
+
+fn compare_database(first string, second string) -> int:
+  set a: db_open(first)
+  set b: db_open(second)
+  set tables: db_query(a, "SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name", native_null())
+  set i: 0
+  while: i < json_size(tables)
+    set name: json_string(json_item(tables, i), "name")
+    set left: canonical(db_query(a, "SELECT * FROM " + name, native_null()), 1)
+    set right: canonical(db_query(b, "SELECT * FROM " + name, native_null()), 1)
+    if: left != right
+      call: differ("table " + name, left, right)
+    set i: i + 1
+  call: db_close(a)
+  return: db_close(b)
+
+main:
+  call: runtime_start()
+  set args: process_args()
+  set first: json_as_text(json_item(args, 2))
+  set second: json_as_text(json_item(args, 3))
+  set code: 2
+  switch: json_as_text(json_item(args, 1))
+    case "record":
+      set code: record(first, second)
+    case "compare":
+      set code: compare(first, second)
+    case "data":
+      set code: compare_data(first, second)
+      print: "data differences " + differences
+    default:
+      print: "usage: parity record|compare|data <a> <b>"
+  call: process_exit(code)

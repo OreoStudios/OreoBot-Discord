@@ -1,0 +1,10 @@
+# The bot keeps working through lost connections, and answers each event once.
+event GUILD_CREATE {"id":"300000000000000001","name":"Test Server","owner_id":"9","member_count":12,"roles":[],"channels":[],"members":[],"presences":[],"voice_states":[]}
+slash say {"channel":{"channel":"400000000000000001"},"message":"before"}
+reconnect
+slash say {"channel":{"channel":"400000000000000001"},"message":"after one"}
+reconnect
+slash say {"channel":{"channel":"400000000000000001"},"message":"after two"}
+# An event without a guild, and malformed ones.
+event INTERACTION_CREATE {"id":"1","type":2,"token":"t","channel_id":"1","user":{"id":"2"},"data":{"name":"say"}}
+slash say {"channel":{"channel":"400000000000000001"},"message":"still here"}

@@ -1,17 +1,115 @@
-# Native OreoBot entry point: initial interaction vertical slice.
-import "@owcord/native/NativeInteractions.ow"
-import "@owcord/native/NativeGateway.ow"
+import "modules/Bot.ow"
 
-fn oreobot_dispatch(event ptr) -> int:
-  if: system_json_string(event,"t") != "INTERACTION_CREATE"
-    return: 0
-  set interaction: ow_sys_json_get(event,"d")
-  if: system_json_int(interaction,"type") != 2
-    return: 0
-  set command: ow_sys_json_get(interaction,"data")
-  if: system_json_string(command,"name") != "ping"
-    return: 0
-  return: native_interaction_reply(system_json_string(interaction,"id"),system_json_string(interaction,"token"),native_private_text("Pong!"))
+# OreoBot, compiled to a native program.
+# Options: -config <file>  -cleanup  -restart <minutes>
+# Exit codes: 0 stopped, 1 failure, 2 scheduled restart (or a bad option).
+
+global option_config string: "config.json"
+global option_cleanup int: 0
+global option_restart int: -1
+
+fn usage(problem string) -> int:
+  print: problem
+  print: "Usage: oreobot [-config file] [-cleanup] [-restart minutes]"
+  return: process_exit(2)
+
+# Accepts -name value, -name=value and the same with two dashes.
+fn read_options() -> int:
+  set args: process_args()
+  set i: 1
+  while: i < json_size(args)
+    set arg: json_as_text(json_item(args, i))
+    set name: match_group("^--?([a-z]+)(=.*)?$", arg, 1)
+    set value: match_group("^--?[a-z]+=(.*)$", arg, 1)
+    if: name == "cleanup"
+      set option_cleanup: value != "false"
+    else:
+      if: name != "config" and name != "restart"
+        call: usage("unknown option: " + arg)
+      if: not contains(arg, "=")
+        set i: i + 1
+        set value: json_as_text(json_item(args, i))
+      if: name == "config"
+        set option_config: value
+      else:
+        if: not text_is_int(value)
+          call: usage("-restart needs a number of minutes")
+        set option_restart: text_to_int(value)
+    set i: i + 1
+  return: 0
+
+fn register_commands(commands ptr) -> int:
+  set guild: cfg_text("discord.guild_id")
+  call: log_line("INFO", "registering commands count=" + json_size(commands) + " app=" + discord_user_id() + " guild=" + guild)
+  set done: discord_register_commands(guild, commands)
+  if: not discord_ok(done)
+    return: log_line("ERROR", "failed to bulk-overwrite commands: " + discord_error(done))
+  return: log_line("INFO", "slash commands registered count=" + json_size(discord_data(done)))
+
+# The gateway reconnects by itself. Give up, so a supervisor can restart the
+# process, when Discord refuses the bot or stays away for five minutes.
+fn gateway_lost() -> int:
+  if: discord_fatal
+    return: 1
+  return: discord_lost_at > 0.0 and time_now() - discord_lost_at > 300.0
+
+# Runs until a stop signal; returns the exit code.
+fn run_until_stopped(restart_at float) -> int:
+  while: not runtime_stopping()
+    call: task_sleep(500.0)
+    if: gateway_lost()
+      call: log_line("ERROR", "lost the Discord gateway, exiting")
+      return: 1
+    if: restart_at > 0.0 and time_now() >= restart_at
+      call: log_line("INFO", "scheduled restart")
+      return: 2
+  call: log_line("INFO", "shutting down")
+  return: 0
+
+fn run() -> int:
+  call: read_options()
+  set problem: config_load(option_config)
+  if: problem != ""
+    call: log_line("ERROR", "failed to load config: " + problem)
+    return: 1
+  set token: cfg_text("discord.token")
+  if: token == "" or token == "YOUR_DISCORD_BOT_TOKEN_HERE"
+    call: log_line("ERROR", "set your bot token in config.json → discord.token")
+    return: 1
+  call: lang_load("lang.yml")
+  call: guild_load_all()
+  set problem: store_open()
+  if: problem != ""
+    call: log_line("WARN", "database init failed, falling back to JSON-only storage: " + problem)
+  call: bot_register()
+  call: discord_start(token, 3276799)
+  if: not discord_wait_ready(60.0)
+    if: not runtime_stopping()
+      call: log_line("ERROR", "could not connect to the Discord gateway")
+    call: discord_stop()
+    call: store_close()
+    return: not runtime_stopping()
+  call: log_line("INFO", "bot online username=" + json_string(json_get(discord_cache, "user"), "username"))
+  call: bot_online()
+  call: register_commands(bot_commands())
+  set minutes: cfg_int("auto_restart_minutes")
+  if: option_restart >= 0
+    set minutes: option_restart
+  set restart_at: 0.0
+  if: minutes > 0
+    call: log_line("INFO", "auto-restart enabled interval_minutes=" + minutes)
+    set restart_at: time_now() + 60.0 * minutes
+  call: log_line("INFO", "bot is running, press ctrl+c to exit")
+  set code: run_until_stopped(restart_at)
+  if: option_cleanup and code != 1
+    call: register_commands(json_array())
+  call: bot_offline()
+  call: discord_stop()
+  call: store_close()
+  return: code
 
 main:
-  print: "OreoBot native interaction module initialized"
+  call: runtime_start()
+  set code: run()
+  call: pool_release(0)
+  call: process_exit(code)

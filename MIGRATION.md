@@ -14,3 +14,4 @@ services from CI.
 | Phase | Go source | OWLang | Upstream work | State |
 | --- | --- | --- | --- | --- |
 | 1 Foundation | `modules/config`, `modules/persistence`, `modules/localization`, `modules/shared` | `Config`, `Database`, `Lang`, `Common`, `build.sh` | [ow-lang#75](https://github.com/OW-Programing-Language/ow-lang/pull/75), [#76](https://github.com/OW-Programing-Language/ow-lang/pull/76), [#77](https://github.com/OW-Programing-Language/ow-lang/pull/77), [#78](https://github.com/OW-Programing-Language/ow-lang/pull/78) | unit tests pass |
+| 2 Discord runtime | `main.go`, `modules/discord/bot`, `handlers/commands.go`, `utility.go`, `verify.go` | `main.ow`, `Bot`, `Utility` | [OWCord#23](https://github.com/OW-Programing-Language/OWCord/pull/23) | parity: `lifecycle`; exit codes, restart and shutdown: `cli.sh` |

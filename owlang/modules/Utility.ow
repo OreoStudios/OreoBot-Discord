@@ -1,0 +1,151 @@
+import "Common.ow"
+
+# /say, /embed, /renamechannel, /verify and the custom commands from config.json.
+
+fn utility_commands(commands ptr) -> int:
+  set say: discord_command(commands, "say", "Send a message as the bot in a specific channel", "8")
+  call: discord_option(say, 7, "channel", "Channel to send the message in", 1)
+  call: discord_option(say, 3, "message", "Message content", 1)
+  set embed: discord_command(commands, "embed", "Create and send a custom embed in a specific channel", "8")
+  call: discord_option(embed, 7, "channel", "Channel to send the embed in", 1)
+  call: discord_option(embed, 3, "title", "Embed title", 1)
+  call: discord_option(embed, 3, "description", "Embed description (use \\n for new lines)", 1)
+  call: discord_option(embed, 3, "colour", "Hex colour (e.g. #ff0000)", 0)
+  call: discord_option(embed, 3, "image", "Image URL", 0)
+  call: discord_option(embed, 3, "thumbnail", "Thumbnail URL", 0)
+  call: discord_option(embed, 3, "footer", "Footer text", 0)
+  call: discord_option(embed, 3, "author", "Author name", 0)
+  call: discord_option(embed, 3, "author-icon", "Author icon URL", 0)
+  call: discord_option(embed, 3, "url", "Title hyperlink URL", 0)
+  set rename: discord_command(commands, "renamechannel", "Rename the current channel", "8")
+  set name: discord_option(rename, 3, "name", "New channel name", 1)
+  return: json_set_int(name, "max_length", 100)
+
+fn utility_rename(event ptr) -> int:
+  set name: text_trim(discord_option_text(event, "name", ""), "")
+  if: name == ""
+    return: respond(event, tr("channel_rename_invalid"), 1)
+  set body: json_object()
+  call: json_set_text(body, "name", name)
+  set done: discord_edit_channel(json_string(event, "channel_id"), body)
+  if: not discord_ok(done)
+    return: respond(event, tr1("channel_rename_failed", "error", discord_error(done)), 1)
+  return: respond(event, tr1("channel_renamed", "name", name), 0)
+
+fn utility_say(event ptr) -> int:
+  set channel: discord_option_text(event, "channel", "")
+  set sent: discord_send_text(channel, unescape_lines(discord_option_text(event, "message", "")))
+  if: not discord_ok(sent)
+    return: respond(event, tr1("say_failed", "error", discord_error(sent)), 1)
+  return: respond(event, tr1("say_success", "channel_id", channel), 1)
+
+fn utility_embed(event ptr) -> int:
+  set channel: discord_option_text(event, "channel", "")
+  set embed: discord_embed(unescape_lines(discord_option_text(event, "title", "")), unescape_lines(discord_option_text(event, "description", "")), parse_colour(discord_option_text(event, "colour", "")))
+  if: discord_has_option(event, "image")
+    call: discord_embed_picture(embed, "image", discord_option_text(event, "image", ""))
+  if: discord_has_option(event, "thumbnail")
+    call: discord_embed_picture(embed, "thumbnail", discord_option_text(event, "thumbnail", ""))
+  if: discord_has_option(event, "footer")
+    call: discord_embed_footer(embed, discord_option_text(event, "footer", ""))
+  if: discord_has_option(event, "url")
+    call: json_set_text(embed, "url", discord_option_text(event, "url", ""))
+  if: discord_option_text(event, "author", "") != ""
+    call: discord_embed_author(embed, discord_option_text(event, "author", ""), discord_option_text(event, "author-icon", ""))
+  set sent: discord_send_embed(channel, embed)
+  if: not discord_ok(sent)
+    return: respond(event, tr1("embed_failed", "error", discord_error(sent)), 1)
+  return: respond(event, tr1("embed_success", "channel_id", channel), 1)
+
+# ---- /verify ----
+
+fn verify_commands(commands ptr) -> int:
+  if: json_size(cfg("verify.products")) == 0
+    return: 0
+  set verify: discord_command(commands, "verify", "Grant a verified product role to a user", "")
+  call: discord_option(verify, 6, "user", "The Discord user to verify", 1)
+  set product: discord_option(verify, 3, "product", "The product they purchased", 1)
+  return: json_set_bool(product, "autocomplete", 1)
+
+fn verify_typing(event ptr) -> int:
+  set query: text_lower(discord_option_text(event, "product", ""))
+  set products: cfg("verify.products")
+  set found: json_object()
+  set i: 0
+  while: i < json_size(products) and json_size(json_get(found, "choices")) < 25
+    set name: json_string(json_item(products, i), "name")
+    if: query == "" or contains(text_lower(name), query)
+      call: discord_choice(found, name, json_text(name))
+    set i: i + 1
+  return: discord_ok(discord_reply_choices(event, child_array(found, "choices")))
+
+fn verify_run(event ptr) -> int:
+  if: not is_admin(event)
+    return: respond(event, "You do not have permission to use this command.", 1)
+  set user: discord_option_text(event, "user", "")
+  set wanted: discord_option_text(event, "product", "")
+  set products: cfg("verify.products")
+  set product: native_null()
+  set i: 0
+  while: i < json_size(products)
+    if: text_lower(json_string(json_item(products, i), "name")) == text_lower(wanted)
+      set product: json_item(products, i)
+      break
+    set i: i + 1
+  if: product == native_null()
+    return: respond(event, "Unknown product: **" + wanted + "**. Check your `verify.products` config.", 1)
+  set role: json_string(product, "role_id")
+  set name: json_string(product, "name")
+  set done: discord_add_role(guild_of(event), user, role)
+  if: not discord_ok(done)
+    call: log_line("ERROR", "verify failed to assign role role_id=" + role + " user_id=" + user + ": " + discord_error(done))
+    return: respond(event, "Failed to assign role: " + discord_error(done), 1)
+  set log: mod_log_channel(guild_of(event))
+  if: log != ""
+    set embed: discord_embed("Verify: Role Assigned", "", 52326)
+    call: discord_embed_field(embed, "User", mention(user) + " (`" + json_string(discord_resolved(event, "users", user), "username") + "`)", 1)
+    call: discord_embed_field(embed, "Product", name, 1)
+    call: discord_embed_field(embed, "Role", "<@&" + role + ">", 1)
+    call: discord_embed_field(embed, "Verified by", mention(actor_id(event)), 1)
+    call: discord_embed_now(embed)
+    call: discord_send_embed(log, embed)
+  return: respond(event, mention(user) + " has been verified for **" + name + "** and granted <@&" + role + ">!", 0)
+
+# ---- custom commands ----
+
+fn custom_commands(commands ptr) -> int:
+  set listed: cfg("custom_commands")
+  set i: 0
+  while: i < json_size(listed)
+    set item: json_item(listed, i)
+    set name: json_string(item, "name")
+    if: name != "" and json_string(item, "message") != ""
+      call: discord_command(commands, text_lower(name), first_text(json_string(item, "description"), name), "")
+    set i: i + 1
+  return: 0
+
+fn custom_find(name string) -> ptr:
+  set listed: cfg("custom_commands")
+  set found: native_null()
+  set i: 0
+  while: i < json_size(listed)
+    set item: json_item(listed, i)
+    if: text_lower(json_string(item, "name")) == name and json_string(item, "message") != ""
+      set found: item
+    set i: i + 1
+  return: found
+
+fn apply_placeholders(text string, who string, username string, server string, members int) -> string:
+  set text: fill(fill(text, "user", who), "username", username)
+  return: fill(fill(text, "server", server), "member_count", str(members))
+
+# Returns 1 when the name is a custom command.
+fn custom_run(name string, event ptr) -> int:
+  set item: custom_find(name)
+  if: item == native_null()
+    return: 0
+  set user: discord_user(event)
+  set guild: discord_guild(guild_of(event))
+  set text: apply_placeholders(json_string(item, "message"), mention(json_string(user, "id")), json_string(user, "username"), json_string(guild, "name"), json_number(guild, "member_count"))
+  call: respond(event, text, json_flag(item, "ephemeral"))
+  return: 1
