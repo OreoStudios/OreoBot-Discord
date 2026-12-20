@@ -1,0 +1,4 @@
+# Scripts and sources run on Linux, also when checked out on Windows.
+* text=auto eol=lf
+**/data/** -text
+*.db binary
