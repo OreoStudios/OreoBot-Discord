@@ -1,0 +1,314 @@
+import "Common.ow"
+
+# The role given to new members, and the role menus members use themselves.
+
+fn roles_commands(commands ptr) -> int:
+  set join: discord_command(commands, "joinrole", "Configure the role automatically given to new members", "8")
+  set sub: discord_option(join, 1, "set", "Set the role given on join", 0)
+  call: discord_option(sub, 8, "role", "Role to assign when someone joins", 1)
+  call: discord_option(join, 1, "disable", "Disable auto-role on join", 0)
+  call: discord_option(join, 1, "status", "Show the current join role configuration", 0)
+  call: discord_option(join, 1, "check", "Check if the bot can assign the auto-role (permission check)", 0)
+  set menu: discord_command(commands, "rolemenu", "Create self-assignable role menus for members", "8")
+  set sub: discord_option(menu, 1, "create", "Create a new role menu", 0)
+  call: discord_option(sub, 3, "title", "Menu title (e.g. 'Choose your gender')", 1)
+  call: discord_option(sub, 3, "description", "Menu description", 0)
+  call: discord_option(sub, 5, "single", "Only one role at a time — selecting one removes the others (default: false)", 0)
+  set sub: discord_option(menu, 1, "add", "Add a role button to an existing menu", 0)
+  call: discord_option(sub, 3, "menu_id", "Menu ID (from /rolemenu list)", 1)
+  call: discord_option(sub, 8, "role", "Role to add", 1)
+  call: discord_option(sub, 3, "label", "Button label — include emoji here if you want (e.g. 🇫🇷 Français)", 1)
+  set sub: discord_option(menu, 1, "post", "Post the role menu in a channel so members can use it", 0)
+  call: discord_option(sub, 3, "menu_id", "Menu ID to post", 1)
+  call: discord_option(sub, 7, "channel", "Channel to post the menu in", 1)
+  call: discord_option(menu, 1, "list", "List all role menus", 0)
+  set sub: discord_option(menu, 1, "delete", "Delete a role menu", 0)
+  call: discord_option(sub, 3, "menu_id", "Menu ID to delete", 1)
+  return: 0
+
+fn roles_slash(name string, event ptr) -> int:
+  if: name != "joinrole" and name != "rolemenu"
+    return: 0
+  if: not is_admin(event)
+    call: respond(event, tr("no_permission"), 1)
+    return: 1
+  switch: name + " " + discord_subcommand(event)
+    case "joinrole set":
+      call: roles_join_set(event)
+    case "joinrole disable":
+      call: roles_join_disable(event)
+    case "joinrole status":
+      call: roles_join_status(event)
+    case "joinrole check":
+      call: roles_join_check(event)
+    case "rolemenu create":
+      call: roles_menu_create(event)
+    case "rolemenu add":
+      call: roles_menu_add(event)
+    case "rolemenu post":
+      call: roles_menu_post(event)
+    case "rolemenu list":
+      call: roles_menu_list(event)
+    case "rolemenu delete":
+      call: roles_menu_delete(event)
+    default:
+      return: 1
+  return: 1
+
+fn roles_component(id string, event ptr) -> int:
+  if: not starts_with(id, "rolemenu:")
+    return: 0
+  call: roles_menu_click(id, event)
+  return: 1
+
+# ---- join role ----
+
+fn roles_join_state(guild string) -> ptr:
+  return: child_object(guild_state(guild), "autorole")
+
+# The configured role, "" when the join role is off.
+fn roles_join_role(guild string) -> string:
+  if: not json_flag(roles_join_state(guild), "enabled")
+    return: ""
+  return: json_string(roles_join_state(guild), "role_id")
+
+fn roles_join_save(guild string, enabled int, role string) -> int:
+  set state: roles_join_state(guild)
+  call: json_set_bool(state, "enabled", enabled)
+  call: json_set_text(state, "role_id", role)
+  call: guild_save(guild)
+  return: 0
+
+# A role from the cache, else from Discord, else an object with just the id.
+fn roles_find(guild string, id string) -> ptr:
+  set role: discord_role(guild, id)
+  if: role == native_null()
+    set role: list_by(discord_fetch_roles(guild), "id", id)
+  if: role == native_null()
+    set role: json_object()
+    call: json_set_text(role, "id", id)
+  return: role
+
+# "" when the bot can assign the role, otherwise what is wrong.
+fn roles_warning(guild string, role ptr) -> string:
+  if: discord_user_id() == ""
+    return: tr1("autorole_fetch_bot_failed", "error", "session not ready")
+  set bot: discord_call("GET", "/guilds/" + guild + "/members/" + discord_user_id(), native_null())
+  if: not discord_ok(bot)
+    return: tr1("autorole_fetch_bot_failed", "error", discord_error(bot))
+  set listed: discord_call("GET", "/guilds/" + guild + "/roles", native_null())
+  if: not discord_ok(listed)
+    return: tr1("autorole_fetch_roles_failed", "error", discord_error(listed))
+  set held: json_get(discord_data(bot), "roles")
+  set roles: discord_index(discord_data(listed), "id")
+  set highest: 0
+  set i: 0
+  while: i < json_size(held)
+    set place: json_number(json_get(roles, json_as_text(json_item(held, i))), "position")
+    if: place > highest
+      set highest: place
+    set i: i + 1
+  if: json_number(role, "position") < highest
+    return: ""
+  set shown: "<@&" + json_string(role, "id") + ">"
+  return: shown + " (position " + json_number(role, "position") + ") is **equal to or above** the bot's highest role (position " + highest + ").\n👉 Move the bot's role **above** " + shown + " in Server Settings → Roles."
+
+fn roles_join_set(event ptr) -> int:
+  set guild: guild_of(event)
+  set id: discord_option_text(event, "role", "")
+  set warning: roles_warning(guild, roles_find(guild, id))
+  if: warning != ""
+    call: respond(event, tr1("autorole_set_warning", "warning", warning), 1)
+  else:
+    call: respond(event, tr1("autorole_set_success", "role_id", id), 1)
+  return: roles_join_save(guild, 1, id)
+
+fn roles_join_disable(event ptr) -> int:
+  call: roles_join_save(guild_of(event), 0, "")
+  return: respond(event, tr("autorole_disabled"), 1)
+
+fn roles_join_status(event ptr) -> int:
+  set role: roles_join_role(guild_of(event))
+  if: role == ""
+    return: respond(event, tr("autorole_status_disabled"), 1)
+  return: respond(event, tr1("autorole_status_enabled", "role_id", role), 1)
+
+fn roles_join_check(event ptr) -> int:
+  set guild: guild_of(event)
+  set id: roles_join_role(guild)
+  if: id == ""
+    return: respond(event, tr("autorole_hint_set"), 1)
+  set role: discord_role(guild, id)
+  if: role == native_null()
+    return: respond(event, tr1("autorole_role_deleted", "role_id", id), 1)
+  set warning: roles_warning(guild, role)
+  if: warning != ""
+    return: respond(event, tr1("autorole_problem", "warning", warning), 1)
+  return: respond(event, tr1("autorole_ok", "role_id", id), 1)
+
+fn roles_joined(event ptr) -> int:
+  set guild: guild_of(event)
+  set user: json_string(json_get(event, "user"), "id")
+  set role: roles_join_role(guild)
+  if: role == ""
+    return: 0
+  set where: " role_id=" + role + " user_id=" + user + " guild_id=" + guild
+  set done: discord_add_role(guild, user, role)
+  if: not discord_ok(done)
+    return: log_line("ERROR", "autorole failed to assign role" + where + ": " + discord_error(done))
+  return: log_line("INFO", "autorole assigned role" + where)
+
+# ---- role menus ----
+
+fn roles_menus(guild string) -> ptr:
+  return: child_array(guild_state(guild), "role_menus")
+
+fn roles_menu(guild string, id string) -> ptr:
+  return: list_by(roles_menus(guild), "id", id)
+
+# menu<count + 1>, or the next number nobody uses: after a deletion the count
+# alone would name a second menu like an existing one.
+fn roles_menu_free_id(guild string) -> string:
+  set number: json_size(roles_menus(guild)) + 1
+  while: roles_menu(guild, "menu" + number) != native_null()
+    set number: number + 1
+  return: "menu" + number
+
+fn roles_menu_create(event ptr) -> int:
+  set guild: guild_of(event)
+  set title: discord_option_text(event, "title", "")
+  set single: discord_option_flag(event, "single", 0)
+  set id: roles_menu_free_id(guild)
+  set menu: json_object()
+  call: json_set_text(menu, "id", id)
+  call: json_set_text(menu, "title", title)
+  call: json_set_text(menu, "description", discord_option_text(event, "description", ""))
+  call: json_set_text(menu, "channel_id", "")
+  call: json_set_text(menu, "message_id", "")
+  call: json_set_bool(menu, "single_select", single)
+  call: json_set(menu, "roles", json_array())
+  call: json_push(roles_menus(guild), menu)
+  call: guild_save(guild)
+  set mode: "multi-select (members can hold multiple roles)"
+  if: single
+    set mode: "single-select (selecting one removes the others)"
+  return: respond(event, tr3("rolemenu_created", "title", title, "id", id, "mode", mode), 1)
+
+fn roles_menu_add(event ptr) -> int:
+  set guild: guild_of(event)
+  set id: discord_option_text(event, "menu_id", "")
+  set role: discord_option_text(event, "role", "")
+  set label: discord_option_text(event, "label", "")
+  set menu: roles_menu(guild, id)
+  if: menu == native_null()
+    return: respond(event, tr1("rolemenu_not_found", "id", id), 1)
+  set entries: child_array(menu, "roles")
+  if: json_size(entries) >= 20
+    return: respond(event, tr("rolemenu_max_roles"), 1)
+  set entry: json_object()
+  call: json_set_text(entry, "role_id", role)
+  call: json_set_text(entry, "label", label)
+  call: json_set_text(entry, "emoji", "")
+  call: json_push(entries, entry)
+  call: guild_save(guild)
+  return: respond(event, tr3("rolemenu_role_added", "label", label, "role_id", role, "id", id), 1)
+
+# The posted message: the text, then up to five buttons a row.
+fn roles_menu_message(menu ptr) -> ptr:
+  set text: first_text(json_string(menu, "description"), "Click a button below to get or remove a role.")
+  if: json_flag(menu, "single_select")
+    set text: text + "\n\n> ℹ️ **Single-select:** Choosing one role will remove your current selection."
+  else:
+    set text: text + "\n\n> ℹ️ **Multi-select:** You can pick multiple roles. Click a role again to remove it."
+  set message: json_object()
+  call: discord_add_embed(message, discord_embed("🎭 " + json_string(menu, "title"), text, 5793266))
+  set entries: json_get(menu, "roles")
+  set row: native_null()
+  set i: 0
+  while: i < json_size(entries)
+    if: mod(i, 5) == 0
+      set row: discord_row(message)
+    set entry: json_item(entries, i)
+    call: discord_button(row, 1, json_string(entry, "label"), "rolemenu:" + json_string(menu, "id") + ":" + json_string(entry, "role_id"), "")
+    set i: i + 1
+  return: message
+
+fn roles_menu_post(event ptr) -> int:
+  set guild: guild_of(event)
+  set id: discord_option_text(event, "menu_id", "")
+  set channel: discord_option_text(event, "channel", "")
+  set menu: roles_menu(guild, id)
+  if: menu == native_null()
+    return: respond(event, tr1("rolemenu_not_found_short", "id", id), 1)
+  if: json_size(json_get(menu, "roles")) == 0
+    return: respond(event, tr("rolemenu_no_roles"), 1)
+  set title: json_string(menu, "title")
+  set sent: discord_send_message(channel, roles_menu_message(menu))
+  if: not discord_ok(sent)
+    return: respond(event, tr1("rolemenu_post_failed", "error", discord_error(sent)), 1)
+  # It may have been deleted while the message was on its way.
+  set menu: roles_menu(guild, id)
+  call: json_set_text(menu, "channel_id", channel)
+  call: json_set_text(menu, "message_id", json_string(discord_data(sent), "id"))
+  call: guild_save(guild)
+  return: respond(event, tr2("rolemenu_posted", "title", title, "channel_id", channel), 1)
+
+fn roles_menu_list(event ptr) -> int:
+  set menus: roles_menus(guild_of(event))
+  if: json_size(menus) == 0
+    return: respond(event, tr("rolemenu_none"), 1)
+  set text: "📋 **Role Menus:**\n\n"
+  set i: 0
+  while: i < json_size(menus)
+    set menu: json_item(menus, i)
+    set posted: "not posted yet"
+    if: json_string(menu, "message_id") != ""
+      set posted: "posted in <#" + json_string(menu, "channel_id") + ">"
+    set mode: "multi-select"
+    if: json_flag(menu, "single_select")
+      set mode: "single-select"
+    set text: text + "`" + json_string(menu, "id") + "` — **" + json_string(menu, "title") + "** | " + json_size(json_get(menu, "roles")) + " role(s) | " + mode + " | " + posted + "\n"
+    set i: i + 1
+  return: respond(event, text, 1)
+
+fn roles_menu_delete(event ptr) -> int:
+  set guild: guild_of(event)
+  set id: discord_option_text(event, "menu_id", "")
+  set menus: roles_menus(guild)
+  set i: 0
+  while: i < json_size(menus)
+    if: json_string(json_item(menus, i), "id") == id
+      call: json_remove_at(menus, i)
+      call: guild_save(guild)
+      return: respond(event, tr1("rolemenu_deleted", "id", id), 1)
+    set i: i + 1
+  return: respond(event, tr1("rolemenu_not_found_delete", "id", id), 1)
+
+# id: "rolemenu:<menu>:<role>"
+fn roles_menu_click(id string, event ptr) -> int:
+  set parts: text_split(id, ":")
+  if: json_size(parts) < 3
+    return: 0
+  set guild: guild_of(event)
+  set user: actor_id(event)
+  set name: json_as_text(json_item(parts, 1))
+  set role: text_sub(id, text_size("rolemenu:" + name) + 1, -1)
+  set menu: roles_menu(guild, name)
+  if: menu == native_null()
+    return: respond(event, tr("rolemenu_gone"), 1)
+  set single: json_flag(menu, "single_select")
+  set entries: json_copy(json_get(menu, "roles"))
+  set member: discord_fetch_member(guild, user)
+  if: member == native_null()
+    return: respond(event, tr("rolemenu_member_fetch_failed"), 1)
+  if: list_has(json_get(member, "roles"), role)
+    call: discord_remove_role(guild, user, role)
+    return: respond(event, tr1("rolemenu_role_removed", "role_id", role), 1)
+  set i: 0
+  while: single and i < json_size(entries)
+    set other: json_string(json_item(entries, i), "role_id")
+    if: other != role
+      call: discord_remove_role(guild, user, other)
+    set i: i + 1
+  call: discord_add_role(guild, user, role)
+  return: respond(event, tr1("rolemenu_role_given", "role_id", role), 1)

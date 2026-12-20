@@ -1,5 +1,7 @@
 import "Utility.ow"
 import "Community.ow"
+import "Roles.ow"
+import "Github.ow"
 import "Minecraft.ow"
 
 # Connects Discord events to the features. Each handler below runs as its own
@@ -9,9 +11,11 @@ import "Minecraft.ow"
 fn bot_commands() -> ptr:
   set commands: json_array()
   call: utility_commands(commands)
+  call: roles_commands(commands)
   call: invites_commands(commands)
   call: verify_commands(commands)
   call: minecraft_commands(commands)
+  call: github_commands(commands)
   call: custom_commands(commands)
   return: commands
 
@@ -19,7 +23,7 @@ fn bot_commands() -> ptr:
 # name was its own.
 fn bot_slash(event ptr) -> int:
   set name: json_string(json_get(event, "data"), "name")
-  if: minecraft_slash(name, event)
+  if: minecraft_slash(name, event) or roles_slash(name, event) or github_slash(name, event)
     return: 1
   switch: name
     case "say":
@@ -41,6 +45,8 @@ fn bot_slash(event ptr) -> int:
 
 fn bot_component(event ptr) -> int:
   set id: discord_custom_id(event)
+  if: roles_component(id, event)
+    return: 1
   call: log_line("WARN", "unknown component custom_id=" + id)
   return: respond(event, "⚠️ This button is no longer valid. Please use the latest panel.", 1)
 
@@ -91,7 +97,7 @@ fn on_message_edit(unused int) -> int:
 fn on_member_join(unused int) -> int:
   call: ow_rt_spawn(native_callback("on_member_join_invites"), task_payload())
   call: greet_member("welcome", discord_event())
-  return: 0
+  return: roles_joined(discord_event())
 
 fn on_member_join_invites(unused int) -> int:
   return: invites_joined(discord_event())
@@ -131,8 +137,8 @@ fn bot_register() -> int:
 # Work that needs the gateway: restored timers, pollers, web servers.
 fn bot_online() -> int:
   call: minecraft_online()
-  return: 0
+  return: github_online()
 
 fn bot_offline() -> int:
   call: minecraft_offline()
-  return: 0
+  return: github_offline()

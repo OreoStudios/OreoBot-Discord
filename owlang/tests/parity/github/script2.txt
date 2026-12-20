@@ -1,0 +1,3 @@
+# After a restart the subscriptions are still there.
+slash github.list
+request POST http://127.0.0.1:8181/github/webhook {"headers": "X-Hub-Signature-256: sha256=4e943a2e91cb57fc62c5959612f59ff199ccef7f76e971da5334713cb0409444\nX-GitHub-Event: push", "body": "{\"repository\":{\"full_name\":\"Owner/Repo\",\"html_url\":\"https://github.com/Owner/Repo\"},\"sender\":{\"login\":\"octo\",\"avatar_url\":\"https://a.example/1.png\",\"html_url\":\"https://github.com/octo\"},\"ref\":\"refs/heads/main\",\"commits\":[{\"id\":\"9000000000000000000000000000000000000000\",\"message\":\"back\",\"url\":\"https://github.com/c/9\"}]}"}
