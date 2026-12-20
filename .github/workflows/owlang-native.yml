@@ -63,6 +63,7 @@ jobs:
             name=$(basename "$test" .ow)
             sh owlang/build.sh "$test" "/tmp/$name"
             mkdir -p "/tmp/run/$name"
+            ln -sfn "$PWD/owlang" "/tmp/run/$name/owlang" # recorded data
             (cd "/tmp/run/$name" && "/tmp/$name")
           done
       - name: Check that the build is reproducible

@@ -75,7 +75,9 @@ fn mclinks_all() -> ptr:
 # Offers a code to the game server until the given time. Returns 1 when stored.
 fn mclinks_offer(code string, user string, guild string, until float) -> int:
   if: mclinks_kind == "mongodb"
-    call: mongo_delete(mclinks_db, "discord_link_pending", mclinks_by("discord_id", user), 0)
+    # Without a server, do not wait a second time for the insert.
+    if: mongo_delete(mclinks_db, "discord_link_pending", mclinks_by("discord_id", user), 0) < 0
+      return: 0
     set doc: mclinks_by("code", code)
     call: json_set_text(doc, "discord_id", user)
     call: json_set_text(doc, "guild_id", guild)
