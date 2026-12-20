@@ -1,8 +1,8 @@
 # OreoBot
 
-OreoBot is a feature-rich Discord bot built in Go for OreoStudios. It brings moderation, community tools, support tickets, commissions, giveaways, payments, music, and optional Minecraft integration together in one configurable application.
+OreoBot is a feature-rich Discord bot for OreoStudios, written in [OWLang](https://github.com/OW-Programing-Language/ow-lang). It brings moderation, community tools, support tickets, commissions, giveaways, payments, music, and optional Minecraft integration together in one configurable application.
 
-The codebase is organized as a **modular monolith**: the features run together as one bot, while their code and dependencies are divided into clear modules. That structure is documented and checked with **GoModulith**, my Go library for describing and verifying modular application architectures.
+It is one native program of about 12 MB: no Java, Go, Python or Node is needed to run it (yt-dlp, an optional separate program, needs Python). It talks to Discord through [OWCord](https://github.com/OW-Programing-Language/OWCord). The bot used to be written in Go; [`MIGRATION.md`](MIGRATION.md) and [`owlang/PARITY.md`](owlang/PARITY.md) say what that means for existing servers. The last Go version is commit `888cbf7`.
 
 ## Features
 
@@ -23,54 +23,51 @@ Most optional features are disabled in the sample configuration. Configure and e
 
 ### Requirements
 
-- Go 1.24 or newer
+- A Linux server (x86-64), or Docker
 - A Discord application and bot token
 - FFmpeg and yt-dlp if you use direct music playback
 - The external services you enable, such as MongoDB, RabbitMQ, Lavalink, or payment providers
 
-### Run from source
+### Run it
+
+Download `bot.bin` from the [latest release](https://github.com/OreoStudios/OreoBot-Discord/releases/latest) into an empty directory, together with `lang.yml` and `config.example.json` from this repository:
 
 ```sh
-git clone https://github.com/OreoStudios/OreoBot-Discord.git
-cd OreoBot-Discord
 cp config.example.json config.json
-```
-
-Open `config.json` and set `discord.token` near the top of the file. Set `discord.guild_id` if you want application commands registered to one server while configuring the bot. Then start OreoBot:
-
-```sh
-go run . -config config.json
-```
-
-OreoBot registers its Discord application commands when it starts. Invite the bot with the `bot` and `applications.commands` scopes, and grant the Discord permissions needed by the features you enable. Enable the required privileged gateway intents in the Discord Developer Portal for features that need them.
-
-### Build a binary
-
-Build for the current operating system:
-
-```sh
-go build -o oreobot .
-```
-
-Build a Linux amd64 binary, for example for a Linux server or Pterodactyl:
-
-```sh
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o bot.bin .
-```
-
-Start a built binary with:
-
-```sh
+chmod +x bot.bin
 ./bot.bin -config config.json
 ```
 
-On Windows, run the generated executable from PowerShell and use `OreoBot.exe` as the output name if desired.
+Before starting it, open `config.json` and set `discord.token` near the top of the file. Set `discord.guild_id` if you want application commands registered to one server while configuring the bot.
+
+OreoBot registers its Discord application commands when it starts. Invite the bot with the `bot` and `applications.commands` scopes, and grant the Discord permissions needed by the features you enable. Enable the required privileged gateway intents in the Discord Developer Portal for features that need them.
+
+Options: `-cleanup` removes the commands on shutdown, `-restart <minutes>` ends the bot with exit code 2 after that time, and `-backup <dir>` and `-restore <dir>` copy its data (see [`owlang/README.md`](owlang/README.md)).
+
+### Docker
+
+```sh
+docker build -t oreobot -f owlang/Dockerfile .
+docker run -v "$PWD/bot:/bot" oreobot
+```
+
+`./bot` holds `config.json`, `lang.yml` and `data/`, and must be writable for user 1000. The image includes FFmpeg and yt-dlp.
+
+### Build it yourself
+
+Only `bot.bin`, also on Windows (needs Docker):
+
+```sh
+docker build --target file -o . -f owlang/Dockerfile .
+```
+
+For development on Debian 13, install the packages in `owlang/packages.txt`; then `owlang/build.sh` writes `owlang/out/oreobot`. A JDK is used to compile, never to run.
 
 ## Configuration
 
 `config.example.json` documents the available settings. Copy it to `config.json`, then fill in the settings for your server and integrations. The Discord token is configured at `discord.token`. The bot exits with an error if the token is missing.
 
-The `enabled` flags control optional features. For example, set `music.enabled` to `true` to enable music commands, or `minecraft.enabled` to `true` to enable Minecraft commands. See `modules/config/config.go` for the typed configuration model and `config.example.json` for the full set of options.
+The `enabled` flags control optional features. For example, set `music.enabled` to `true` to enable music commands, or `minecraft.enabled` to `true` to enable Minecraft commands. See `config.example.json` for the full set of options.
 
 Keep real bot tokens, API keys, webhook secrets, payment credentials, and database credentials private. Do not commit live credentials to a public repository; use private deployment configuration and rotate any credential that has been exposed.
 
@@ -83,53 +80,15 @@ Two egg definitions are included in `Eggs pterodactyle/`:
 
 For the local-binary egg, upload the Linux amd64 `bot.bin` to the server’s root directory before starting the server. For either egg, configure `config.json` with your bot token and server settings after installation.
 
-## Architecture and GoModulith
+The eggs wait for the line `bot is running` before they show the server as started.
 
-OreoBot uses [GoModulith](https://github.com/el211/GoModulith), my Go library for making modular-monolith boundaries explicit and verifiable. Each module provides metadata in `module_info.go` and package documentation in `doc.go`. The descriptors identify the module, describe its purpose, and declare its dependencies and public contracts. This is similar in spirit to using Java’s `package-info.java` to document a package, with GoModulith providing the module-level metadata and architecture checks.
+## Releases
 
-GoModulith is used here to:
+Pushing a tag such as `v3.0.0` builds `bot.bin`, plays a part of the tests against it and publishes it. Servers with the first egg download the latest release each time they start, so a release reaches them at their next restart.
 
-- describe each module and its dependencies in Go;
-- check module dependency rules and detect dependency cycles;
-- keep the intended architecture reviewable alongside the source code.
+## Tests
 
-This is a build-time/source-analysis tool, not a runtime plugin system. The bot remains one Go application, with `main.go` wiring the feature modules together. For the module map and dependency rules, see [`ARCHITECTURE.md`](ARCHITECTURE.md).
-
-The main feature modules are:
-
-| Module | Responsibility |
-| --- | --- |
-| `antiscam` | Scam and phishing detection, feeds, and moderation actions |
-| `commissions` | Commission workflows, quotes, and invoices |
-| `config` | Typed configuration loading |
-| `discord` | Bot startup and shared Discord handlers |
-| `giveaways` | Giveaway lifecycle and interactions |
-| `localization` | Language file loading and translations |
-| `minecraft` | Minecraft RCON client support |
-| `moderation` | Moderation commands and domain rules |
-| `music` | Playback and Lavalink integration |
-| `payments` | Payment gateways, polling, and webhooks |
-| `persistence` | Database and state storage |
-| `shared` | Shared value types and Discord helpers |
-| `tickets` | Support ticket workflows and transcripts |
-
-Feature modules use `api/` for public contracts, `domain/` for business rules where they exist, and `infrastructure/` for Discord or provider integrations. Not every module needs every layer.
-
-### Check the architecture
-
-The repository includes an architecture test in `architecture_test.go`. Run it with:
-
-```sh
-go test ./...
-```
-
-You can also use the GoModulith CLI to verify or inspect the module graph:
-
-```sh
-go run github.com/el211/GoModulith/cmd/gomodulith@v0.0.0-20261001095035-8bef35d50d71 verify -root . -dir modules
-go run github.com/el211/GoModulith/cmd/gomodulith@v0.0.0-20261001095035-8bef35d50d71 graph -root . -dir modules
-go run github.com/el211/GoModulith/cmd/gomodulith@v0.0.0-20261001095035-8bef35d50d71 docs -root . -dir modules
-```
+`owlang/tests/run.sh` plays recorded Discord events to the bot and compares every request, file and database row with what the Go bot did. CI does this with AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer. See [`owlang/tests/README.md`](owlang/tests/README.md).
 
 ## Language files
 
@@ -137,10 +96,10 @@ go run github.com/el211/GoModulith/cmd/gomodulith@v0.0.0-20261001095035-8bef35d5
 
 ## Contributing
 
-When adding a feature, place it in the module that owns that capability, update its module metadata when its dependencies or public contracts change, and keep the architecture rules in `architecture_test.go` accurate. Read [`ARCHITECTURE.md`](ARCHITECTURE.md) before changing module boundaries.
+Place a feature in the module that owns it, and add a scenario in `owlang/tests/parity/` that shows what it does. Read [`ARCHITECTURE.md`](ARCHITECTURE.md) first.
 
 ## Links
 
 - [OreoBot repository](https://github.com/OreoStudios/OreoBot-Discord)
-- [GoModulith repository](https://github.com/el211/GoModulith)
+- [OWCord](https://github.com/OW-Programing-Language/OWCord) and [OWLang](https://github.com/OW-Programing-Language/ow-lang)
 - [OreoBot wiki](oreobot-wiki.html)

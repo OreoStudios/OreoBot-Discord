@@ -52,6 +52,9 @@ Script verbs:
 Run `run.sh` as root in a throwaway Debian container with `packages.txt`,
 `socat` and `ffmpeg` installed. `expected/` holds what the Go bot did; CI compares with that
 and needs no Go. `RECORD=<Go bot> run.sh ...` records it again.
+The Go bot is commit `888cbf7`, built with `CGO_ENABLED=0 go build .`
+
+`bench.sh` measures answer times, processor time and memory under load, for any of the two.
 `cli.sh <oreobot>` checks the options, exit codes and shutdown.
 
 `storage_sqlite` and `storage_files` start from data that the Go bot wrote

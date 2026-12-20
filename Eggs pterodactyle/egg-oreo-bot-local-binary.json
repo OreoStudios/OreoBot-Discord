@@ -5,7 +5,7 @@
                  "update_url":  null
              },
     "exported_at":  "2026-10-25T23:03:39+02:00",
-    "name":  "OreoBot - Go Discord Bot (Local Binary)",
+    "name":  "OreoBot - Discord Bot (Local Binary)",
     "author":  "support@oreostudios.info",
     "description":  "Runs bot.bin uploaded to the Pterodactyl server, downloads config.json from GitHub, and installs ffmpeg + yt-dlp. Upload bot.bin to the server before starting.",
     "features":  [
@@ -20,7 +20,7 @@
     "startup":  "test -f ./bot.bin || { echo \"[ERROR] Upload bot.bin to the server first.\"; exit 1; }; chmod +x ./bot.bin; (pip3 install -U yt-dlp --break-system-packages 2\u003e/dev/null || (curl -L --fail https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o yt-dlp \u0026\u0026 chmod +x yt-dlp)); ./bot.bin -config config.json",
     "config":  {
                    "files":  "{}",
-                   "startup":  "{\r\n    \"done\": \"[INFO] Starting bot\"\r\n}",
+                   "startup":  "{\r\n    \"done\": \"bot is running\"\r\n}",
                    "logs":  "{}",
                    "stop":  "^C"
                },
