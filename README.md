@@ -2,7 +2,7 @@
 
 OreoBot is a feature-rich Discord bot for OreoStudios, written in [OWLang](https://github.com/OW-Programing-Language/ow-lang). It brings moderation, community tools, support tickets, commissions, giveaways, payments, music, and optional Minecraft integration together in one configurable application.
 
-It is one native program of about 12 MB: no Java, Go, Python or Node is needed to run it (yt-dlp, an optional separate program, needs Python). It talks to Discord through [OWCord](https://github.com/OW-Programing-Language/OWCord). The bot used to be written in Go; [`MIGRATION.md`](MIGRATION.md) and [`owlang/PARITY.md`](owlang/PARITY.md) say what that means for existing servers. The last Go version is commit `888cbf7`.
+It is one native program of about 11 MB: no Java, Go, Python or Node is needed to run it (yt-dlp, an optional separate program, needs Python). It talks to Discord through [OWCord](https://github.com/OW-Programing-Language/OWCord). The bot used to be written in Go; [`MIGRATION.md`](MIGRATION.md) and [`owlang/PARITY.md`](owlang/PARITY.md) say what that means for existing servers. The last Go version is commit `888cbf7`.
 
 ## Features
 
