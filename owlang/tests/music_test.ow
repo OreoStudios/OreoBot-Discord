@@ -1,0 +1,38 @@
+import "../modules/DirectAudio.ow"
+
+# Text and number helpers of the music modules, without Discord or a network.
+global failures int: 0
+
+fn same(actual string, expected string) -> int:
+  if: actual == expected
+    return: 0
+  print: "FAIL expected [" + expected + "] got [" + actual + "]"
+  set failures: failures + 1
+  return: 1
+
+fn problem(query string) -> string:
+  return: json_string(direct_resolve(query), "error")
+
+main:
+  call: runtime_start()
+  call: same(music_duration("0") + " " + music_duration("-5") + " " + music_duration(""), "0:00 0:00 0:00")
+  call: same(music_duration("9") + " " + music_duration("60") + " " + music_duration("61"), "0:09 1:00 1:01")
+  call: same(music_duration("599") + " " + music_duration("3661"), "9:59 61:01")
+  # The length Lavalink reports for an endless stream, in seconds.
+  call: same(music_duration("9223372036854775"), "153722867280912:55")
+  call: same("" + music_longer("600", 600) + music_longer("601", 600) + music_longer("9223372036854775", 600) + music_longer("-1", 0), "0110")
+
+  call: same(music_json_problem("{\"a\":1}"), "")
+  call: same(music_json_problem("  "), "unexpected end of JSON input")
+  call: same(music_json_problem("{\"a\":"), "unexpected end of JSON input")
+  call: same(music_json_problem("oops"), "invalid character 'o' looking for beginning of value")
+  call: same(music_json_problem("{\"a\":1}\n{\"b\":2}\n"), "invalid character '{' after top-level value")
+
+  call: same("" + direct_is_audio("https://a.test/x.MP3?b=1") + direct_is_audio("https://a.test/x.html") + direct_is_audio("https://icecast.a.test/live"), "101")
+  call: same(direct_title("https://a.test/my%20song.mp3") + "|" + direct_title("https://a.test/"), "my song.mp3|Direct stream")
+  call: same(problem("  "), "empty query")
+  call: same(problem("SC: "), "missing search query")
+  call: same(problem("bc: x"), "bc: expects a Bandcamp URL (example: bc: https://artist.bandcamp.com/track/...)")
+  if: failures > 0
+    call: process_exit(1)
+  print: "MUSIC_PASS"

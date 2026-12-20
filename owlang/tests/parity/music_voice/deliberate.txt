@@ -1,0 +1,24 @@
+DIFFERENT at: slash play {"query":"yt: tone"}
+  first : VOICE 1 {"data":{"address":"127.0.0.1\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000","mode":"aead_xchacha20_poly1305_rtpsize","port":"any"},"protocol":"udp"} as= null
+  second: VOICE 1 {"data":{"address":"127.0.0.1","mode":"aead_xchacha20_poly1305_rtpsize","port":"any"},"protocol":"udp"} as= null
+DIFFERENT at: slash play {"query":"yt: second"}
+  first : GATEWAY 4 {"guild_id":"300000000000000001","self_deaf":true,"self_mute":true} as= null
+  second: 
+DIFFERENT at: slash play {"query":"yt: second"}
+  first : 
+  second: VOICE 0 {"max_dave_protocol_version":1,"server_id":"300000000000000001","session_id":"voice-session-3","token":"voice-token-3","user_id":"100"} as= null
+DIFFERENT at: slash play {"query":"yt: second"}
+  first : 
+  second: VOICE 1 {"data":{"address":"127.0.0.1","mode":"aead_xchacha20_poly1305_rtpsize","port":"any"},"protocol":"udp"} as= null
+DIFFERENT at: music audio
+  first : AUDIO {"digest":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"} as= null
+  second: 
+DIFFERENT at: music audio
+  first : 
+  second: AUDIO {"digest":"e52aec94a665e74609d5792638ffaff090d655023cf33121e80080800e80e359","frames":151,"plain":151} as= null
+DIFFERENT at: slash stop
+  first : 
+  second: GATEWAY 4 {"guild_id":"300000000000000001","self_deaf":true,"self_mute":true} as= null
+DIFFERENT at: slash stop
+  first : 
+  second: POST /interactions/500000000000000004/token4/callback {"data":{"content":"⏹️ Stopped playback and cleared the queue."},"type":4}

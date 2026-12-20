@@ -36,6 +36,22 @@ scenario lists the differences below as the tests see them.
   after the link was saved. (`minecraft_links`)
 - A mute made while RabbitMQ is away is sent when it is back.
 
+## Music
+
+| Change | Go bot | Scenario |
+| --- | --- | --- |
+| A refused or expired voice session (close code 4006) ends the connection | the whole bot crashed at the next `/play` | `music_voice` |
+| A song continues when the voice server restarts, or the call moves to another server or channel | the rest of the song was dropped | `music_kicked` |
+| After a kick the next `/play` joins again | it "played" without a connection | `music_kicked` |
+| Encryption nonces are never used twice | used again after a reconnect, which weakens AES-GCM | `music_kicked` |
+| A lost Lavalink connection resumes its session and the song plays on | the song was skipped | `music_lavalink_drop` |
+| A forgotten Lavalink session is replaced once | two readers then replaced each other's session every second, for good | `music_lavalink_drop` |
+| Joining gives up after 30 seconds | waited for ever when Discord did not answer | `voice_test` in OWCord |
+| One server's `/stop`, `/volume` and channel do not touch another server's music | the direct backend shared them | none |
+
+The bot sends its own address without 50 zero bytes after it, and five packets of
+silence after a song, as Discord asks.
+
 ## Other fixes
 
 - `/lock` and `/unlock` keep the other permissions of @everyone. The Go bot
@@ -64,3 +80,9 @@ changes what people pay or may do:
 - `/purge` reports success even when Discord refuses.
 - The chat bridge stays off when its first connection fails.
 - `auto_mod` settings have no effect.
+- With the direct backend `/pause` and `/resume` answer but the music plays on,
+  and `/volume` counts from the next song.
+- With the direct backend a search without `yt:` asks SoundCloud for five songs,
+  which the bot cannot read: the answer is always "JSON parse error".
+- Anyone in a voice channel can make the direct backend open any http address
+  that looks like an audio file, also inside the bot's network.

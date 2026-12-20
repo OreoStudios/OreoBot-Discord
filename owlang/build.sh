@@ -44,6 +44,8 @@ if [ -n "$STATIC" ]; then mongoc=libmongoc-static-1.0; static=--static; flags="$
 parts=""; libs="yaml-0.1 libcurl openssl sqlite3 json-c libpcre2-8"
 if grep -q '@ow_rt_amqp_' "$out.ll"; then parts="$parts $native/ow_runtime_amqp.c"; libs="$libs librabbitmq"; fi
 if grep -q '@ow_rt_mongo_' "$out.ll"; then parts="$parts $native/ow_runtime_mongo.c"; libs="$libs $mongoc"; fi
+if grep -q '@ow_rt_voice_' "$out.ll"; then parts="$parts $native/ow_runtime_voice.c"; libs="$libs libsodium"; fi
+if grep -q '@ow_rt_voice_peer_' "$out.ll"; then parts="$parts $native/ow_runtime_voice_peer.c"; fi # tests only
 clang -std=gnu11 -Wall -Wextra -Wno-override-module $flags -ffile-prefix-map="$OWLANG"=. \
   "$out.ll" "$native"/ow_runtime.c "$native"/ow_runtime_data.c "$native"/ow_runtime_net.c "$native"/ow_system*.c $parts \
   $(pkg-config $static --cflags --libs $libs) -lm -lpthread -o "$out"

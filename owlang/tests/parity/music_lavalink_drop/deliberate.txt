@@ -1,0 +1,90 @@
+DIFFERENT at: start
+  first : 
+  second: LAVALINK PATCH /v4/sessions/lava-1 {"resuming":true,"timeout":60} as= null
+DIFFERENT at: slash play {"query":"first"}
+  first : VOICE 1 {"data":{"address":"127.0.0.1\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000","mode":"aead_aes256_gcm_rtpsize","port":"any"},"protocol":"udp"} as= null
+  second: VOICE 1 {"data":{"address":"127.0.0.1","mode":"aead_aes256_gcm_rtpsize","port":"any"},"protocol":"udp"} as= null
+DIFFERENT at: music lavalink drop
+  first : LAVALINK CONNECT {"authorization":"youshallnotpass","client":"OreoBot2-Go","user":"100"} as= null
+  second: LAVALINK CONNECT {"authorization":"youshallnotpass","client":"OreoBot2-Go","session":"lava-1","user":"100"} as= null
+DIFFERENT at: slash nowplaying
+  first : POST /interactions/500000000000000002/token2/callback {"data":{"content":"Nothing is playing.","flags":64},"type":4}
+  second: POST /interactions/500000000000000002/token2/callback {"data":{"embeds":[{"color":1947988,"description":"**[First & song](https://tube.test/1)**\nDuration: `2:05` | Volume: 50%\nRequested by: listener | Backend: `lavalink`","title":"🎵 Now Playing"}]},"type":4}
+DIFFERENT at: slash play {"query":"second"}
+  first : LAVALINK PATCH /v4/sessions/lava-2/players/300000000000000001 {"track":{"encoded":"QAAA"},"volume":50} as= null
+  second: 
+DIFFERENT at: slash play {"query":"second"}
+  first : LAVALINK PATCH /v4/sessions/lava-2/players/300000000000000001 {"voice":{"channelId":"450000000000000001","endpoint":"voice.parity.test","sessionId":"voice-session-1","token":"voice-token-1"}} as= null
+  second: 
+DIFFERENT at: slash play {"query":"second"}
+  first : POST /webhooks/100/token3?wait=true {"embeds":[{"color":1947988,"description":"**[First & song](https://tube.test/1)**\nDuration: `2:05` | Requested by: listener\nBackend: `lavalink`","title":"🎶 Now Playing"}]}
+  second: POST /webhooks/100/token3?wait=true {"embeds":[{"color":5793266,"description":"**[First & song](https://tube.test/1)**\nDuration: `2:05` | Position: #1 | Requested by: listener","title":"➕ Added to Queue"}]}
+DIFFERENT at: wait 6000
+  first : LAVALINK DELETE /v4/sessions/lava-2/players/300000000000000001  as= null
+  second: LAVALINK DELETE /v4/sessions/lava-1/players/300000000000000001  as= null
+DIFFERENT at: slash play {"query":"third"}
+  first : LAVALINK PATCH /v4/sessions/lava-2/players/300000000000000001 {"track":{"encoded":"QAAA"},"volume":50} as= null
+  second: LAVALINK PATCH /v4/sessions/lava-1/players/300000000000000001 {"track":{"encoded":"QAAA"},"volume":50} as= null
+DIFFERENT at: slash play {"query":"third"}
+  first : LAVALINK PATCH /v4/sessions/lava-2/players/300000000000000001 {"voice":{"channelId":"450000000000000001","endpoint":"voice.parity.test","sessionId":"voice-session-2","token":"voice-token-2"}} as= null
+  second: LAVALINK PATCH /v4/sessions/lava-1/players/300000000000000001 {"voice":{"channelId":"450000000000000001","endpoint":"voice.parity.test","sessionId":"voice-session-2","token":"voice-token-2"}} as= null
+DIFFERENT at: slash play {"query":"third"}
+  first : VOICE 1 {"data":{"address":"127.0.0.1\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000","mode":"aead_aes256_gcm_rtpsize","port":"any"},"protocol":"udp"} as= null
+  second: VOICE 1 {"data":{"address":"127.0.0.1","mode":"aead_aes256_gcm_rtpsize","port":"any"},"protocol":"udp"} as= null
+DIFFERENT at: music lavalink drop
+  first : LAVALINK CONNECT {"authorization":"youshallnotpass","client":"OreoBot2-Go","user":"100"} as= null
+  second: LAVALINK CONNECT {"authorization":"youshallnotpass","client":"OreoBot2-Go","session":"lava-1","user":"100"} as= null
+DIFFERENT at: music lavalink drop
+  first : 
+  second: LAVALINK PATCH /v4/sessions/lava-2 {"resuming":true,"timeout":60} as= null
+DIFFERENT at: slash play {"query":"fourth"}
+  first : LAVALINK PATCH /v4/sessions/lava-3/players/300000000000000001 {"voice":{"channelId":"450000000000000001","endpoint":"voice.parity.test","sessionId":"voice-session-2","token":"voice-token-2"}} as= null
+  second: LAVALINK PATCH /v4/sessions/lava-2/players/300000000000000001 {"voice":{"channelId":"450000000000000001","endpoint":"voice.parity.test","sessionId":"voice-session-2","token":"voice-token-2"}} as= null
+DIFFERENT at: slash play {"query":"fourth"}
+  first : LAVALINK PATCH /v4/sessions/lava-4/players/300000000000000001 {"track":{"encoded":"QAAA"},"volume":50} as= null
+  second: LAVALINK PATCH /v4/sessions/lava-3 {"resuming":true,"timeout":60} as= null
+DIFFERENT at: slash play {"query":"fourth"}
+  first : LAVALINK PATCH /v4/sessions/lava-4/players/300000000000000001 {"voice":{"channelId":"450000000000000001","endpoint":"voice.parity.test","sessionId":"voice-session-2","token":"voice-token-2"}} as= null
+  second: LAVALINK PATCH /v4/sessions/lava-3/players/300000000000000001 {"track":{"encoded":"QAAA"},"volume":50} as= null
+DIFFERENT at: slash play {"query":"fourth"}
+  first : 
+  second: LAVALINK PATCH /v4/sessions/lava-3/players/300000000000000001 {"voice":{"channelId":"450000000000000001","endpoint":"voice.parity.test","sessionId":"voice-session-2","token":"voice-token-2"}} as= null
+DIFFERENT at: wait 1000
+  first : LAVALINK CONNECT {"authorization":"youshallnotpass","client":"OreoBot2-Go","user":"100"} as= null
+  second: 
+DIFFERENT at: music lavalink up
+  first : LAVALINK CONNECT {"authorization":"youshallnotpass","client":"OreoBot2-Go","user":"100"} as= null
+  second: LAVALINK CONNECT {"authorization":"youshallnotpass","client":"OreoBot2-Go","session":"lava-3","user":"100"} as= null
+DIFFERENT at: music lavalink up
+  first : 
+  second: LAVALINK PATCH /v4/sessions/lava-4 {"resuming":true,"timeout":60} as= null
+DIFFERENT at: wait 8000
+  first : LAVALINK CONNECT {"authorization":"youshallnotpass","client":"OreoBot2-Go","user":"100"} as= null
+  second: 
+DIFFERENT at: wait 8000
+  first : LAVALINK CONNECT {"authorization":"youshallnotpass","client":"OreoBot2-Go","user":"100"} as= null
+  second: 
+DIFFERENT at: wait 8000
+  first : LAVALINK CONNECT {"authorization":"youshallnotpass","client":"OreoBot2-Go","user":"100"} as= null
+  second: 
+DIFFERENT at: wait 8000
+  first : LAVALINK CONNECT {"authorization":"youshallnotpass","client":"OreoBot2-Go","user":"100"} as= null
+  second: 
+DIFFERENT at: wait 8000
+  first : LAVALINK CONNECT {"authorization":"youshallnotpass","client":"OreoBot2-Go","user":"100"} as= null
+  second: 
+DIFFERENT at: wait 8000
+  first : LAVALINK CONNECT {"authorization":"youshallnotpass","client":"OreoBot2-Go","user":"100"} as= null
+  second: 
+DIFFERENT at: wait 8000
+  first : LAVALINK CONNECT {"authorization":"youshallnotpass","client":"OreoBot2-Go","user":"100"} as= null
+  second: 
+DIFFERENT at: wait 8000
+  first : LAVALINK CONNECT {"authorization":"youshallnotpass","client":"OreoBot2-Go","user":"100"} as= null
+  second: 
+DIFFERENT at: slash nowplaying
+  first : LAVALINK CONNECT {"authorization":"youshallnotpass","client":"OreoBot2-Go","user":"100"} as= null
+  second: 
+DIFFERENT at: shutdown
+  first : 
+  second: LAVALINK PATCH /v4/sessions/lava-4 {"timeout":60} as= null

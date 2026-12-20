@@ -1,0 +1,16 @@
+commands
+# Music is off: no commands, and a friendly answer to old ones.
+answer GET /guilds/300000000000000001 200 {"id":"300000000000000001","name":"Test Server","member_count":3}
+answer GET /guilds/300000000000000001/roles 200 [{"id":"300000000000000001","name":"@everyone"},{"id":"500000000000000010","name":"DJ"}]
+event GUILD_CREATE {"id":"300000000000000001","name":"Test Server","owner_id":"9","member_count":3,"roles":[{"id":"300000000000000001","name":"@everyone","permissions":"0"},{"id":"500000000000000010","name":"DJ","permissions":"0"}],"channels":[{"id":"450000000000000001","type":2,"name":"Music"},{"id":"450000000000000002","type":2,"name":"Other"}],"members":[],"presences":[],"voice_states":[]}
+member {"user":{"id":"200000000000000002","username":"listener","discriminator":"0","avatar":""},"roles":["500000000000000010"],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+event VOICE_STATE_UPDATE {"guild_id":"300000000000000001","channel_id":"450000000000000001","user_id":"200000000000000002","session_id":"u2"}
+
+slash play {"query":"x"}
+slash skip
+slash stop
+slash queue
+slash volume {"level":5}
+slash nowplaying
+slash pause
+slash resume

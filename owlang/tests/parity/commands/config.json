@@ -1,0 +1,11 @@
+{
+  "discord": {"token": "test-token", "guild_id": "300000000000000001"},
+  "permissions": {"admin_roles": ["Boss"], "moderator_roles": ["Helper"], "dj_roles": []},
+  "welcome": {"enabled": true, "channel_id": "400000000000000002", "embed": {"colour": "#00ff00", "title": "Welcome %joined_user%", "message": "Hi %joined_user% / %username%", "thumbnail": "USER", "image_enabled": true, "image_url": "https://example.com/a.png"}},
+  "leave": {"enabled": true, "channel_id": "400000000000000003", "embed": {"colour": "zz", "title": "Bye", "message": "%username% left", "thumbnail": "BOT"}},
+  "music": {"enabled": true, "backend": "direct"}, "minecraft": {"enabled": true, "rcon_address": "127.0.0.1", "rcon_port": 1}, "moderation": {"mod_log_channel": "400000000000000009"},
+  "counting_game": {"enabled": true, "channel_id": "400000000000000004", "fail_resets": true, "delete_wrong": true, "delete_non_numbers": true},
+  "verify": {"products": [{"name": "ModeledNPCs", "role_id": "500000000000000001"}, {"name": "Essentials", "role_id": "500000000000000002"}]},
+  "custom_commands": [{"name": "IP", "message": "{user} {username} {server} {member_count}", "ephemeral": true}, {"name": "bad", "message": ""}, {"name": "site", "description": "Our site", "message": "https://example.com"}],
+  "database": {"driver": "sqlite"}
+}

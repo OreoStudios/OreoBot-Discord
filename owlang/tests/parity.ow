@@ -1,4 +1,5 @@
 import "@owcord/native/testing/MockDiscord.ow"
+import "MusicMock.ow"
 import "MinecraftPeers.ow"
 
 # Compares two bots by what they send. See tests/README.md.
@@ -13,6 +14,8 @@ global script_counter int: 0
 global log_text ptr: native_null()
 global log_seen int: 0
 global differences int: 0
+# What the next step must send before it counts as done, "" for nothing special.
+global expected string: ""
 
 global scrubs ptr: native_null()
 
@@ -42,8 +45,31 @@ fn rest(line string) -> string:
     return: ""
   return: text_trim(text_sub(line, at + 1, -1), "")
 
+# 1 when a request after the last logged step matches.
+fn expected_came() -> int:
+  set i: log_seen
+  while: i < json_size(mock_requests)
+    set hit: json_item(mock_requests, i)
+    if: regex_test(expected, json_string(hit, "route") + " " + json_string(hit, "body"))
+      return: 1
+    set i: i + 1
+  return: 0
+
+fn wait_expected() -> int:
+  if: expected == ""
+    return: 0
+  set until: time_now() + 60.0
+  while: not expected_came()
+    if: time_now() > until
+      call: log_line("ERROR", "never came: " + expected)
+      break
+    call: task_sleep(20.0)
+  set expected: ""
+  return: 0
+
 # Waits until the bot has been quiet for a moment, then logs what it sent.
 fn settle(quiet float) -> int:
+  call: wait_expected()
   set last: json_size(mock_requests)
   set until: time_now() + quiet / 1000.0
   while: time_now() < until
@@ -302,6 +328,17 @@ fn play(line string) -> int:
         set i: i - 1
       call: log_line("ERROR", "nothing to capture: " + args)
       return: 0
+    case "expect":
+      # expect pattern: the next step lasts until a request matches
+      set expected: args
+      return: 0
+    case "music":
+      if: music_mock_play(args) != 0
+        call: log_line("ERROR", "unknown script line: " + line)
+        call: process_exit(2)
+    case "shutdown":
+      # parity.sh leaves the bot's process id here
+      call: proc_close(proc_spawn(json_parse("[\"sh\",\"-c\",\"kill -TERM $(cat bot.pid)\"]"), 0, 1))
     case "wait":
       call: task_sleep(text_to_float(args))
     case "reconnect":
@@ -349,6 +386,7 @@ fn record(script string, log string) -> int:
   set mock_headers: "content-type,x-cc-api-key,x-cc-version,cb-version"
   set mock_guilds: "[{\"id\":\"" + script_guild + "\",\"unavailable\":true}]"
   call: mock_start()
+  call: music_mock_start()
   set lines: text_split(file_text(script, 0), "\n")
   set i: 0
   while: i < json_size(lines)
@@ -373,7 +411,7 @@ fn record(script string, log string) -> int:
     set line: expand(written)
     if: line != "" and text_find(line, "#", 0) != 0
       # Answers and variables set up the next step; everything else is a step.
-      if: regex_test("^(let|member|channel|answer|once|file|scrub|capture|commands|before|rcon answer)( |$)", line)
+      if: regex_test("^(let|member|channel|answer|once|file|scrub|capture|commands|before|rcon answer|expect|music (tone|voice))( |$)", line)
         call: play(line)
       else:
         if: i > 0 and log_seen == 0

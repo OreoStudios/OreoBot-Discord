@@ -34,6 +34,14 @@ Script verbs:
 | `commands` | on the first line: compare the registered slash commands too |
 | `scrub <pattern>` | text both bots make up for themselves, such as random ids |
 | `file <path> <text>` | writes a file in the bot's directory |
+| `expect <pattern>` | the next step lasts until a request matches (at most 60 s) |
+| `music tone <path> <hertz> <seconds>` | serves a tone at `http://127.0.0.1:8099<path>` |
+| `music voice {"dave":1,"modes":["..."],"refuse":4006,"silent":true}` | how the mock voice server behaves from now on |
+| `music drop <code>`, `music server`, `music move <channel>`, `music kick` | the voice server closes the connection, the call moves to another server, someone moves or disconnects the bot |
+| `music commit`, `music epoch`, `music downgrade` | changes of the end-to-end encrypted group |
+| `music audio`, `music heard` | waits for the end of the audio and records its packets; records only whether there was any |
+| `music lavalink up`, `down`, `drop`, `forget`, `noresume`, `end <reason>` | the mock Lavalink server on port 2333; `answer GET lavalink/loadtracks 200 {...}` and `answer PATCH lavalink/player ...` (or `lavalink/track`) set its answers |
+| `shutdown` | stops the bot with SIGTERM, to record what it does then; the last step |
 | `before <line>` | does a line before the bot connects, for servers it needs at its start |
 | `rcon up <password>`, `rcon down`, `rcon answer <command> => <text>` | a Minecraft server on port 25599 that logs its commands; the password `mute` hangs up on logins. An answer may start with `@close` or `@half` (hang up once), `@garbage`, `@silent` or be `@repeat <n> <text>`. The bots' end markers for long answers are not logged |
 | `chat watch`, `chat send a;;{text}` | logs what a bot publishes to `chat_sync` on the local RabbitMQ server; sends to it, with texts in braces as base64 |
@@ -41,8 +49,8 @@ Script verbs:
 | `mongo insert <collection> {json}`, `mongo show <collection>`, `mongo indexes <collection>`, `mongo drop` | the database `parity` of the local MongoDB server |
 | `wait <ms>`, `reconnect` | let time pass; drop the gateway connection |
 
-Run `run.sh` as root in a throwaway Debian container with `packages.txt` and
-`socat` installed. `expected/` holds what the Go bot did; CI compares with that
+Run `run.sh` as root in a throwaway Debian container with `packages.txt`,
+`socat` and `ffmpeg` installed. `expected/` holds what the Go bot did; CI compares with that
 and needs no Go. `RECORD=<Go bot> run.sh ...` records it again.
 `cli.sh <oreobot>` checks the options, exit codes and shutdown.
 

@@ -7,6 +7,7 @@ libjson-c-dev
 libmongoc-dev
 libpcre2-dev
 librabbitmq-dev
+libsodium-dev
 libsqlite3-dev
 libssl-dev
 libyaml-dev

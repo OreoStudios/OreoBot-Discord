@@ -16,7 +16,6 @@ RUN set -e; \
     make -s -C /tmp/s/b -j8 install > /dev/null; rm -rf /tmp/s; \
   }; \
   get json-c/json-c json-c-0.18-20240915 -DBUILD_TESTING=OFF -DBUILD_APPS=OFF; \
-  get xiph/opus v1.5.2 -DOPUS_BUILD_PROGRAMS=OFF; \
   get curl/curl curl-8_17_0 -DBUILD_CURL_EXE=OFF -DBUILD_LIBCURL_DOCS=OFF -DBUILD_MISC_DOCS=OFF -DENABLE_CURL_MANUAL=OFF \
     -DBUILD_TESTING=OFF -DHTTP_ONLY=ON -DCURL_USE_LIBPSL=OFF -DCURL_USE_LIBSSH2=OFF -DUSE_NGHTTP2=OFF -DUSE_LIBIDN2=OFF \
     -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF -DCURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt -DCURL_CA_PATH=none; \

@@ -1,0 +1,194 @@
+import "MusicText.ow"
+import "@owcord/native/DiscordVoice.ow"
+
+# Backend "direct": yt-dlp finds the audio, ffmpeg encodes it and the bot
+# sends it to the voice channel itself.
+
+# Returns "" or why the backend cannot run.
+fn direct_start() -> string:
+  set downloader: cfg_text("music.direct.ytdlp_path")
+  set encoder: cfg_text("music.direct.ffmpeg_path")
+  if: program_find(downloader) == ""
+    return: "direct backend: yt-dlp not found at \"" + downloader + "\""
+  if: program_find(encoder) == ""
+    return: "direct backend: ffmpeg not found at \"" + encoder + "\""
+  call: log_line("INFO", "using direct backend ytdlp=" + downloader + " ffmpeg=" + encoder)
+  return: ""
+
+# ---- finding a song ----
+
+# Returns a song, or an object with "error".
+fn direct_resolve(query string) -> ptr:
+  set query: text_trim(query, "")
+  if: query == ""
+    return: music_problem("empty query")
+  if: music_is_link(query) and direct_is_audio(query)
+    return: music_song(direct_title(query), query, query, "0")
+  set provider: match_group("(?i)^(yt|sc|bc):", query, 1)
+  set term: query
+  if: provider != ""
+    set provider: text_lower(provider)
+    set term: text_trim(text_sub(query, 3, -1), "")
+  if: provider == "bc"
+    if: not music_is_link(term)
+      return: music_problem("bc: expects a Bandcamp URL (example: bc: https://artist.bandcamp.com/track/...)")
+    return: direct_lookup(term)
+  if: music_is_link(query)
+    return: direct_lookup(query)
+  if: term == ""
+    return: music_problem("missing search query")
+  if: provider == "yt"
+    return: direct_lookup("ytsearch1:" + term)
+  return: direct_lookup("scsearch5:" + term)
+
+# The decoded path of a link.
+fn direct_path(link string) -> string:
+  return: url_decode(text_replace(match_group("^https?://[^/?#]*([^?#]*)", link, 1), "+", "%2B"))
+
+fn direct_is_audio(link string) -> int:
+  if: regex_test("[\\x00-\\x20\\x7f]|%(?![0-9A-Fa-f]{2})", match_group("^[^?#]*", link, 0))
+    return: 0
+  if: regex_test("\\.(mp3|m4a|aac|ogg|opus|flac|wav|webm|m3u8|pls|m3u|mpd)$", text_lower(direct_path(link)))
+    return: 1
+  return: contains(text_lower(link), "icecast") or contains(text_lower(link), "stream")
+
+# The file name of a link to an audio file.
+fn direct_title(link string) -> string:
+  set name: text_trim(regex_replace("^.*/", regex_replace("/+$", direct_path(link), ""), ""), "")
+  if: name == "" or name == "."
+    return: "Direct stream"
+  return: name
+
+fn direct_push_words(list ptr, words string) -> int:
+  set parts: text_split(words, " ")
+  set i: 0
+  while: i < json_size(parts)
+    call: json_push(list, json_item(parts, i))
+    set i: i + 1
+  return: 0
+
+fn direct_lookup(query string) -> ptr:
+  set argv: json_array()
+  call: json_push_text(argv, cfg_text("music.direct.ytdlp_path"))
+  call: direct_push_words(argv, "--no-playlist --dump-json --no-warnings --no-check-certificates")
+  if: starts_with(query, "scsearch") or contains(query, "soundcloud.com")
+    call: direct_push_words(argv, "-f http_mp3_128/http_mp3_64/bestaudio/best")
+  else:
+    call: direct_push_words(argv, "-f bestaudio/best --format-sort proto:https,ext:m4a:mp3:opus:ogg,aext:m4a:mp3:opus:ogg,acodec:opus:aac --extractor-args youtube:player_client=android --extractor-args youtube:player_skip=webpage,configs,js")
+  call: json_push_text(argv, query)
+  set proc: proc_spawn(argv, 0, 2)
+  if: proc == native_null()
+    return: music_problem("yt-dlp failed: fork/exec " + cfg_text("music.direct.ytdlp_path") + ": no such file or directory")
+  set output: direct_read_all(proc, 120.0)
+  set errors: text_trim(proc_errors(proc), "")
+  set code: proc_close(proc)
+  if: code != 0
+    if: errors == "" and code == 137
+      set errors: "signal: killed"
+    return: music_problem("yt-dlp failed: " + first_text(errors, "exit status " + code))
+  set text: blob_as_text(output)
+  if: text == ""
+    return: music_problem("yt-dlp returned empty output (stderr: " + errors + ")")
+  set problem: music_json_problem(text)
+  if: problem != ""
+    set preview: text
+    if: blob_size(output) > 500
+      set preview: blob_as_text(blob_slice(output, 0, 500)) + "..."
+    return: music_problem("yt-dlp JSON parse error: " + problem + " (output preview: " + preview + ")")
+  return: direct_song(json_parse(text))
+
+# All a program prints; kills it when it takes too long.
+fn direct_read_all(proc ptr, seconds float) -> ptr:
+  set output: blob_new()
+  set until: time_now() + seconds
+  while: true
+    set part: proc_read(proc, 65536, 250.0)
+    if: part != native_null()
+      if: blob_size(part) == 0
+        return: output
+      call: blob_append(output, part)
+    if: time_now() > until or runtime_stopping()
+      call: proc_kill(proc)
+      return: output
+  return: output
+
+fn direct_song(info ptr) -> ptr:
+  set seconds: first_text(match_group("^-?\\d+", json_string(info, "duration"), 0), "0")
+  set short: len(seconds) < 3 and text_to_int(seconds) > 0 and text_to_int(seconds) < 45
+  if: short or contains(text_lower(json_string(info, "url")), "cf-preview-media.sndcdn.com")
+    return: music_problem("soundcloud returned preview stream (" + seconds + "s). Try another result / different query.")
+  return: music_song(json_string(info, "title"), json_string(info, "webpage_url"), json_string(info, "url"), seconds)
+
+# ---- playing ----
+
+# Plays a song to its end, or until the turn is skipped or stopped.
+fn direct_play(guild string, player ptr, turn int, song ptr) -> int:
+  set stream: json_string(song, "stream")
+  if: stream == ""
+    call: log_line("INFO", "no stream URL, re-resolving title=" + json_string(song, "title"))
+    set found: direct_resolve(json_string(song, "url"))
+    if: json_has(found, "error")
+      return: log_line("WARN", "failed to resolve song: " + json_string(found, "error"))
+    set stream: json_string(found, "stream")
+  set ready: direct_wait_voice(guild, player, turn)
+  if: music_stopped(player, turn)
+    return: 0
+  if: not ready or voice_speaking(guild, 1) != 0
+    return: log_line("WARN", "speaking error: no voice connection guild=" + guild)
+  set proc: direct_encoder(stream, json_number(player, "volume"))
+  if: proc == native_null()
+    call: voice_speaking(guild, 0)
+    return: log_line("WARN", "ffmpeg start error: cannot run " + cfg_text("music.direct.ffmpeg_path"))
+  call: direct_pump(guild, player, turn, proc)
+  call: proc_kill(proc)
+  set errors: text_trim(proc_errors(proc), "")
+  if: errors != ""
+    call: log_line("WARN", "ffmpeg stderr: " + errors)
+  call: proc_close(proc)
+  call: direct_drain(guild, player, turn)
+  # After /stop a newer song may already use the connection.
+  if: json_number(player, "turn") != turn
+    return: 0
+  if: music_stopped(player, turn)
+    call: voice_clear(guild)
+  return: voice_speaking(guild, 0)
+
+# A voice server that restarts is back within seconds. 0 when the connection is gone.
+fn direct_wait_voice(guild string, player ptr, turn int) -> int:
+  set until: time_now() + 30.0
+  while: voice_connected(guild) and not voice_ready(guild) and not music_stopped(player, turn) and time_now() < until
+    call: task_sleep(20.0)
+  return: voice_ready(guild)
+
+fn direct_encoder(stream string, volume int) -> ptr:
+  set argv: json_array()
+  call: json_push_text(argv, cfg_text("music.direct.ffmpeg_path"))
+  call: direct_push_words(argv, "-loglevel error -rw_timeout 15000000 -reconnect 1 -reconnect_streamed 1 -reconnect_at_eof 1 -reconnect_delay_max 5 -i")
+  call: json_push_text(argv, stream)
+  call: direct_push_words(argv, "-ar 48000 -ac 2 -af volume=" + text_fixed(volume / 100.0, 2) + " -c:a libopus -b:a 96K -vbr on -frame_duration 20 -application audio -vn -f ogg pipe:1")
+  return: proc_spawn(argv, 0, 2)
+
+# Keeps about two seconds of audio ready. The voice thread does the pacing.
+fn direct_pump(guild string, player ptr, turn int, proc ptr) -> int:
+  while: not music_stopped(player, turn)
+    set mark: pool_mark()
+    if: not voice_ready(guild)
+      if: not direct_wait_voice(guild, player, turn)
+        return: 0
+    if: voice_queued(guild) > 100
+      call: task_sleep(100.0)
+    else:
+      set part: proc_read(proc, 16384, 100.0)
+      if: part != native_null() and not music_stopped(player, turn)
+        if: blob_size(part) == 0
+          return: log_line("INFO", "stream ended guild=" + guild)
+        if: voice_feed(guild, part) < 0 and voice_connected(guild)
+          return: log_line("WARN", "ogg decode error guild=" + guild)
+    call: pool_release(mark)
+  return: 0
+
+# Lets the audio that is still waiting play out.
+fn direct_drain(guild string, player ptr, turn int) -> int:
+  while: not music_stopped(player, turn) and voice_connected(guild) and not voice_idle(guild)
+    call: task_sleep(20.0)
+  return: 0

@@ -1,0 +1,353 @@
+import "DirectAudio.ow"
+import "Lavalink.ow"
+
+# Music commands and the players, one per guild.
+
+# "direct" or "lavalink" once the backend works, "" before.
+global music_backend string: ""
+# guild -> {queue, now, playing, paused, volume, joined, channel, turn, stopped, busy}
+global music_players ptr: native_null()
+global music_songs int: 0
+
+fn music_commands(commands ptr) -> int:
+  if: not cfg_flag("music.enabled")
+    return: 0
+  set play: discord_command(commands, "play", "Play a song or add it to the queue", "")
+  call: discord_option(play, 3, "query", "Song name or YouTube URL", 1)
+  call: discord_command(commands, "skip", "Skip the current song", "")
+  call: discord_command(commands, "stop", "Stop playback and clear the queue", "")
+  call: discord_command(commands, "queue", "Show the current song queue", "")
+  set volume: discord_command(commands, "volume", "Set the playback volume", "")
+  call: discord_option(volume, 4, "level", "Volume 0-100", 1)
+  call: discord_command(commands, "nowplaying", "Show the currently playing song", "")
+  call: discord_command(commands, "pause", "Pause playback", "")
+  call: discord_command(commands, "resume", "Resume playback", "")
+  return: 0
+
+fn music_slash(name string, event ptr) -> int:
+  if: not regex_test("^(play|skip|stop|queue|volume|nowplaying|pause|resume)$", name)
+    return: 0
+  if: not cfg_flag("music.enabled")
+    call: respond(event, tr("music_disabled"), 1)
+    return: 1
+  if: music_backend == ""
+    call: respond(event, tr("music_init_failed"), 1)
+    return: 1
+  switch: name
+    case "play":
+      call: music_play(event)
+    case "skip":
+      call: music_skip(event)
+    case "stop":
+      call: music_stop(event)
+    case "queue":
+      call: music_queue(event)
+    case "volume":
+      call: music_volume(event)
+    case "nowplaying":
+      call: music_nowplaying(event)
+    case "pause":
+      call: music_pause(event)
+    default:
+      call: music_resume(event)
+  return: 1
+
+# ---- lifecycle ----
+
+fn music_online() -> int:
+  if: not cfg_flag("music.enabled")
+    return: 0
+  set music_players: json_retain(json_object())
+  call: voice_start()
+  set backend: cfg_text("music.backend")
+  set problem: "unknown music backend: \"" + backend + "\" (use \"direct\" or \"lavalink\")"
+  if: backend == "direct"
+    set problem: direct_start()
+  if: backend == "lavalink"
+    set problem: lava_start()
+  if: problem != ""
+    return: log_line("WARN", "music system init failed: " + problem)
+  set music_backend: backend
+  return: 0
+
+fn music_offline() -> int:
+  if: music_backend == ""
+    return: 0
+  set guilds: json_keys(music_players)
+  set i: 0
+  while: i < json_size(guilds)
+    call: music_halt(json_as_text(json_item(guilds, i)))
+    set i: i + 1
+  if: music_backend == "lavalink"
+    call: lava_stop()
+  return: 0
+
+fn music_voice_state(event ptr) -> int:
+  if: json_string(event, "user_id") != discord_user_id()
+    return: 0
+  call: lava_voice_state(guild_of(event), json_string(event, "session_id"))
+  return: voice_state_event(event)
+
+fn music_voice_server(event ptr) -> int:
+  call: lava_voice_server(guild_of(event), json_string(event, "token"), json_string(event, "endpoint"))
+  return: voice_server_event(event)
+
+# ---- players ----
+
+fn music_player(guild string) -> ptr:
+  if: not json_has(music_players, guild)
+    set player: json_object()
+    call: json_set(player, "queue", json_array())
+    call: json_set_int(player, "volume", cfg_int("music.default_volume"))
+    call: json_set(music_players, guild, player)
+  return: json_get(music_players, guild)
+
+# Joining and leaving take several requests; only one at a time per guild.
+fn music_lock(player ptr) -> int:
+  while: json_flag(player, "busy")
+    call: task_sleep(10.0)
+  return: json_set_bool(player, "busy", 1)
+
+fn music_unlock(player ptr) -> int:
+  return: json_set_bool(player, "busy", 0)
+
+# 1 while the bot is in the channel and able to play there.
+fn music_in_channel(guild string, player ptr, channel string) -> int:
+  if: not json_flag(player, "joined") or json_string(player, "channel") != channel
+    return: 0
+  if: music_backend == "direct"
+    return: voice_connected(guild)
+  return: discord_voice(guild, discord_user_id()) != native_null()
+
+# Returns "" or why the bot cannot join.
+fn music_join(guild string, player ptr, channel string) -> string:
+  call: music_lock(player)
+  if: music_in_channel(guild, player, channel)
+    call: music_unlock(player)
+    return: ""
+  if: json_flag(player, "joined")
+    call: music_leave(guild, player)
+  if: lava_voices != native_null()
+    call: json_remove(lava_voices, guild)
+  set problem: voice_join(guild, channel, 0, 0, 30.0)
+  if: problem == ""
+    call: json_set_bool(player, "joined", 1)
+    call: json_set_text(player, "channel", channel)
+    if: music_backend == "lavalink"
+      call: task_sleep(500.0)
+      call: voice_release(guild)
+      call: log_line("INFO", "closed the voice connection for lavalink guild=" + guild)
+  call: music_unlock(player)
+  return: problem
+
+fn music_leave(guild string, player ptr) -> int:
+  call: voice_leave(guild)
+  call: json_set_bool(player, "joined", 0)
+  return: json_set_text(player, "channel", "")
+
+# Starts the next song. An empty queue keeps the bot in the channel for two minutes.
+fn music_next(guild string) -> int:
+  set player: music_player(guild)
+  call: json_set_bool(player, "playing", 0)
+  if: not json_flag(player, "joined")
+    return: 0
+  set queue: json_get(player, "queue")
+  if: json_size(queue) == 0
+    call: json_remove(player, "now")
+    return: ow_rt_spawn(native_callback("music_idle_task"), guild)
+  set song: json_item(queue, 0)
+  call: json_set(player, "now", song)
+  call: json_remove_at(queue, 0)
+  call: json_set_bool(player, "playing", 1)
+  call: json_set_bool(player, "paused", 0)
+  call: json_set_int(player, "turn", json_number(player, "turn") + 1)
+  set start: json_object()
+  call: json_set_text(start, "guild", guild)
+  call: json_set_int(start, "turn", json_number(player, "turn"))
+  call: json_set(start, "song", json_get(player, "now"))
+  return: ow_rt_spawn(native_callback("music_play_task"), json_write(start, 0))
+
+fn music_play_task(unused int) -> int:
+  set start: json_parse(task_payload())
+  set guild: json_string(start, "guild")
+  set player: music_player(guild)
+  set song: json_get(start, "song")
+  if: music_backend == "direct"
+    call: direct_play(guild, player, json_number(start, "turn"), song)
+  else:
+    call: lava_play(guild, player, json_number(start, "turn"), song)
+  # After /stop, or when another song took over, there is nothing to continue.
+  if: json_number(json_get(player, "now"), "id") == json_number(song, "id") and not runtime_stopping()
+    call: music_next(guild)
+  return: 0
+
+fn music_idle_task(unused int) -> int:
+  set guild: task_payload()
+  call: task_sleep(120000.0)
+  set player: music_player(guild)
+  call: music_lock(player)
+  if: not json_flag(player, "playing") and json_flag(player, "joined") and not runtime_stopping()
+    call: music_leave(guild, player)
+  return: music_unlock(player)
+
+fn music_cancel(player ptr) -> int:
+  return: json_set_int(player, "stopped", json_number(player, "turn"))
+
+# Stops, forgets the queue and leaves the channel.
+fn music_halt(guild string) -> int:
+  set player: music_player(guild)
+  call: music_lock(player)
+  call: json_set(player, "queue", json_array())
+  call: json_remove(player, "now")
+  call: json_set_bool(player, "playing", 0)
+  call: json_set_bool(player, "paused", 0)
+  call: music_cancel(player)
+  if: json_flag(player, "joined")
+    call: music_leave(guild, player)
+    call: log_line("INFO", "disconnected from voice guild=" + guild)
+  return: music_unlock(player)
+
+# ---- commands ----
+
+fn music_resolve(query string) -> ptr:
+  if: music_backend == "direct"
+    return: direct_resolve(query)
+  return: lava_resolve(query)
+
+# Fills {title}, {url} and {duration}.
+fn music_describe(key string, song ptr) -> string:
+  set text: tr2(key, "title", json_string(song, "title"), "url", json_string(song, "url"))
+  return: fill(text, "duration", music_duration(json_string(song, "seconds")))
+
+fn music_by(text string, song ptr) -> string:
+  return: fill(text, "added_by", json_string(song, "added_by"))
+
+fn music_followup_embed(event ptr, title string, text string, colour int) -> int:
+  set message: json_object()
+  call: discord_add_embed(message, discord_embed(title, text, colour))
+  return: discord_ok(discord_followup(event, message))
+
+fn music_play(event ptr) -> int:
+  set guild: guild_of(event)
+  set channel: json_string(discord_voice(guild, actor_id(event)), "channel_id")
+  if: channel == ""
+    return: respond(event, tr("music_not_in_vc"), 1)
+  call: discord_respond(event, 5, native_null())
+  set player: music_player(guild)
+  set song: music_resolve(discord_option_text(event, "query", ""))
+  if: json_has(song, "error")
+    return: followup(event, tr1("music_song_not_found", "error", json_string(song, "error")))
+  set limit: cfg_int("music.max_song_duration")
+  if: limit > 0 and music_longer(json_string(song, "seconds"), limit)
+    return: followup(event, tr2("music_song_too_long", "duration", music_duration(json_string(song, "seconds")), "max_duration", music_duration("" + limit)))
+  set music_songs: music_songs + 1
+  call: json_set_int(song, "id", music_songs)
+  call: json_set_text(song, "added_by", json_string(discord_user(event), "username"))
+  set problem: music_join(guild, player, channel)
+  if: problem != ""
+    return: followup(event, tr1("music_vc_join_failed", "error", problem))
+  set queue: json_get(player, "queue")
+  set most: cfg_int("music.max_queue_size")
+  if: json_size(queue) >= most
+    return: followup(event, tr1("music_queue_full", "error", "queue is full (" + json_size(queue) + "/" + most + ")"))
+  call: json_push(queue, song)
+  set position: json_size(queue)
+  if: not json_flag(player, "playing")
+    set text: fill(music_by(music_describe("music_now_playing_desc", song), song), "backend", music_backend)
+    call: music_next(guild)
+    return: music_followup_embed(event, tr("music_now_playing_title"), text, 1947988)
+  set text: music_by(fill(music_describe("music_added_to_queue_desc", song), "position", "" + position), song)
+  return: music_followup_embed(event, tr("music_added_to_queue_title"), text, 5793266)
+
+fn music_skip(event ptr) -> int:
+  if: not is_dj(event)
+    return: respond(event, tr("music_dj_required_skip"), 1)
+  set player: music_player(guild_of(event))
+  if: not json_flag(player, "playing")
+    return: respond(event, tr("music_nothing_playing"), 1)
+  set song: json_get(player, "now")
+  call: music_cancel(player)
+  if: song == native_null()
+    return: respond(event, tr("music_skipped"), 0)
+  return: respond(event, tr1("music_skipped_title", "title", json_string(song, "title")), 0)
+
+fn music_stop(event ptr) -> int:
+  if: not is_dj(event)
+    return: respond(event, tr("music_dj_required_stop"), 1)
+  call: music_halt(guild_of(event))
+  return: respond(event, tr("music_stopped"), 0)
+
+fn music_queue(event ptr) -> int:
+  set player: music_player(guild_of(event))
+  set queue: json_get(player, "queue")
+  set song: json_get(player, "now")
+  set text: tr("music_queue_nothing")
+  if: song != native_null()
+    set text: music_by(music_describe("music_queue_now_playing", song), song)
+  set count: json_size(queue)
+  if: count == 0
+    set text: text + tr("music_queue_empty")
+  else:
+    set text: text + tr1("music_queue_header", "count", "" + count)
+  set i: 0
+  while: i < count and i < 15
+    set song: json_item(queue, i)
+    set line: fill(music_describe("music_queue_entry", song), "pos", "" + (i + 1))
+    set text: text + music_by(line, song)
+    set i: i + 1
+  if: count > 15
+    set text: text + tr1("music_queue_more", "count", "" + (count - 15))
+  set text: text + tr2("music_queue_footer", "volume", json_string(player, "volume"), "backend", music_backend)
+  return: respond_embed(event, discord_embed(tr("music_queue_embed_title"), text, 5793266), 1)
+
+fn music_volume(event ptr) -> int:
+  if: not is_dj(event)
+    return: respond(event, tr("music_dj_required_vol"), 1)
+  set level: discord_option_int(event, "level", 0)
+  if: level < 0
+    set level: 0
+  if: level > 100
+    set level: 100
+  set guild: guild_of(event)
+  set player: music_player(guild)
+  # The direct backend uses it from the next song on.
+  call: json_set_int(player, "volume", level)
+  if: music_backend == "lavalink"
+    set body: json_object()
+    call: json_set_int(body, "volume", level)
+    call: lava_change(guild, player, body)
+  return: respond(event, tr1("music_volume_set", "level", "" + level), 0)
+
+fn music_nowplaying(event ptr) -> int:
+  set player: music_player(guild_of(event))
+  set song: json_get(player, "now")
+  if: song == native_null()
+    return: respond(event, tr("music_nothing_playing"), 1)
+  set text: fill(music_describe("music_nowplaying_embed_desc", song), "volume", json_string(player, "volume"))
+  set text: fill(music_by(text, song), "backend", music_backend)
+  return: respond_embed(event, discord_embed(tr("music_nowplaying_embed_title"), text, 1947988), 0)
+
+fn music_set_paused(event ptr, paused int) -> int:
+  set guild: guild_of(event)
+  set player: music_player(guild)
+  call: json_set_bool(player, "paused", paused)
+  # As in the Go bot, only Lavalink really pauses.
+  if: music_backend == "lavalink"
+    set body: json_object()
+    call: json_set_bool(body, "paused", paused)
+    call: lava_change(guild, player, body)
+  return: 0
+
+fn music_pause(event ptr) -> int:
+  set player: music_player(guild_of(event))
+  if: not json_flag(player, "playing") or json_flag(player, "paused")
+    return: respond(event, tr("music_nothing_to_pause"), 1)
+  call: music_set_paused(event, 1)
+  return: respond(event, tr("music_paused"), 0)
+
+fn music_resume(event ptr) -> int:
+  set player: music_player(guild_of(event))
+  if: not json_flag(player, "paused")
+    return: respond(event, tr("music_not_paused"), 1)
+  call: music_set_paused(event, 0)
+  return: respond(event, tr("music_resumed"), 0)

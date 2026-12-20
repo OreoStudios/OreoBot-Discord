@@ -9,7 +9,7 @@ set -u
 bot=$(realpath "$1"); tool=$(realpath "$2"); shift 2
 here=$(cd "$(dirname "$0")" && pwd)
 work=${WORK:-/tmp/parity-work}; mkdir -p "$work"
-hosts="discord.com cdn.discordapp.com media.discordapp.net raw.githubusercontent.com api.github.com api.ocr.space api.stripe.com api-m.paypal.com api-m.sandbox.paypal.com api.coinbase.com api.commerce.coinbase.com api.mojang.com"
+hosts="discord.com cdn.discordapp.com media.discordapp.net raw.githubusercontent.com api.github.com api.ocr.space api.stripe.com api-m.paypal.com api-m.sandbox.paypal.com api.coinbase.com api.commerce.coinbase.com api.mojang.com voice.parity.test"
 
 tls=/tmp/parity-tls
 if [ ! -f $tls/all.pem ]; then
@@ -40,9 +40,9 @@ play() {
   for script in "$2"/script*.txt; do # script2.txt runs after a restart
     "$tool" record "$script" "$3/part.log" > "$3/mock.txt" 2>&1 & local mock=$!
     sleep 0.4
-    "$1" >> "$3/bot.txt" 2>&1 & local pid=$!
+    "$1" >> "$3/bot.txt" 2>&1 & local pid=$!; echo $pid > bot.pid
     wait $mock || { echo "the script could not be played"; cat "$3/mock.txt"; return 1; }
-    kill -TERM $pid; wait $pid; local code=$?
+    kill -TERM $pid 2> /dev/null; wait $pid; local code=$?
     [ $code = 0 ] || [ -n "${RECORD:-}" ] || { echo "the bot ended with $code"; return 1; }
     cat "$3/part.log" >> "$3/log"
   done
