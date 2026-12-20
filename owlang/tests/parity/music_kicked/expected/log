@@ -15,7 +15,7 @@ STEP music drop 4015
 {"route":"VOICE 7","body":"{\"server_id\":\"300000000000000001\",\"session_id\":\"voice-session-1\",\"token\":\"voice-token-1\",\"seq_ack\":2}","reason":null,"sent_as":" null"}
 {"route":"VOICE 1","body":"{\"protocol\":\"udp\",\"data\":{\"address\":\"127.0.0.1\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\",\"port\":\"any\",\"mode\":\"aead_aes256_gcm_rtpsize\"}}","reason":null,"sent_as":" null"}
 STEP music audio
-{"route":"AUDIO","body":"{\"frames\":178,\"digest\":\"150b5547f0291f3180b465a159577beb44c13a49229b16bd28d6ff9761d07420\",\"encrypted\":0,\"plain\":178,\"bad\":0,\"gaps\":1,\"reused\":1}","reason":null,"sent_as":" null"}
+{"route":"AUDIO","body":"{\"frames\":179,\"digest\":\"07be527cbacf6172bb128f1df3da117dcb00ffda536788932617b624e11d24a3\",\"encrypted\":0,\"plain\":179,\"bad\":0,\"gaps\":1,\"reused\":1}","reason":null,"sent_as":" null"}
 STEP slash nowplaying
 {"route":"POST /interactions/500000000000000002/token2/callback","body":"{\"type\":4,\"data\":{\"tts\":false,\"content\":\"Nothing is playing.\",\"components\":null,\"embeds\":null,\"flags\":64}}","reason":""}
 STEP slash play {"query":"yt: twelve"}
@@ -26,7 +26,7 @@ STEP music server
 {"route":"VOICE 0","body":"{\"server_id\":\"300000000000000001\",\"user_id\":\"100\",\"session_id\":\"voice-session-1\",\"token\":\"voice-token-1\",\"max_dave_protocol_version\":1}","reason":null,"sent_as":" null"}
 {"route":"VOICE 1","body":"{\"protocol\":\"udp\",\"data\":{\"address\":\"127.0.0.1\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\",\"port\":\"any\",\"mode\":\"aead_aes256_gcm_rtpsize\"}}","reason":null,"sent_as":" null"}
 STEP music audio
-{"route":"AUDIO","body":"{\"frames\":179,\"digest\":\"ddd6b4c5d638a3d128b51b051ae4b06f8f8560df77b63f5737dc2c70625c85ff\",\"encrypted\":0,\"plain\":179,\"bad\":0,\"gaps\":0,\"reused\":0}","reason":null,"sent_as":" null"}
+{"route":"AUDIO","body":"{\"frames\":178,\"digest\":\"0c9bc7e5e3c7a7be7e45f30d8be49cc692c3fffa12f4e891daf60feb67806b2a\",\"encrypted\":0,\"plain\":178,\"bad\":0,\"gaps\":0,\"reused\":0}","reason":null,"sent_as":" null"}
 STEP slash play {"query":"yt: twelve"}
 {"route":"POST /interactions/500000000000000004/token4/callback","body":"{\"type\":5}","reason":""}
 {"route":"POST /webhooks/100/token4?wait=true","body":"{\"components\":null,\"embeds\":[{\"title\":\"🎶 Now Playing\",\"description\":\"**[Twelve](https://tube.test/twelve)**\\nDuration: `0:50` | Requested by: listener\\nBackend: `direct`\",\"color\":1947988}]}","reason":""}
@@ -35,7 +35,7 @@ STEP music move 450000000000000002
 {"route":"VOICE 0","body":"{\"server_id\":\"300000000000000001\",\"user_id\":\"100\",\"session_id\":\"voice-session-2\",\"token\":\"voice-token-2\",\"max_dave_protocol_version\":1}","reason":null,"sent_as":" null"}
 {"route":"VOICE 1","body":"{\"protocol\":\"udp\",\"data\":{\"address\":\"127.0.0.1\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\",\"port\":\"any\",\"mode\":\"aead_aes256_gcm_rtpsize\"}}","reason":null,"sent_as":" null"}
 STEP music audio
-{"route":"AUDIO","body":"{\"frames\":179,\"digest\":\"ddd6b4c5d638a3d128b51b051ae4b06f8f8560df77b63f5737dc2c70625c85ff\",\"encrypted\":0,\"plain\":179,\"bad\":0,\"gaps\":0,\"reused\":0}","reason":null,"sent_as":" null"}
+{"route":"AUDIO","body":"{\"frames\":178,\"digest\":\"0c9bc7e5e3c7a7be7e45f30d8be49cc692c3fffa12f4e891daf60feb67806b2a\",\"encrypted\":0,\"plain\":178,\"bad\":0,\"gaps\":0,\"reused\":0}","reason":null,"sent_as":" null"}
 STEP slash play {"query":"yt: twelve"}
 {"route":"POST /interactions/500000000000000005/token5/callback","body":"{\"type\":5}","reason":""}
 {"route":"POST /webhooks/100/token5?wait=true","body":"{\"components\":null,\"embeds\":[{\"title\":\"🎶 Now Playing\",\"description\":\"**[Twelve](https://tube.test/twelve)**\\nDuration: `0:50` | Requested by: listener\\nBackend: `direct`\",\"color\":1947988}]}","reason":""}

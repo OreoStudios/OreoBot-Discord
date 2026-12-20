@@ -3,7 +3,8 @@ import "MusicMock.ow"
 import "MinecraftPeers.ow"
 
 # Compares two bots by what they send. See tests/README.md.
-#   parity record <script> <log>   plays a script against whichever bot connects
+#   parity record <script> <log> [<recorded log> <steps to skip>]
+#                                  plays a script against whichever bot connects
 #   parity compare <log> <log>     reports every difference, exit 1 if any
 #   parity data <dir> <dir>        compares the JSON files two bots left behind
 global script_vars ptr: native_null()
@@ -16,6 +17,9 @@ global log_seen int: 0
 global differences int: 0
 # What the next step must send before it counts as done, "" for nothing special.
 global expected string: ""
+# How many requests each step sent when it was recorded, native_null() while recording.
+global recorded ptr: native_null()
+global recorded_step int: -1
 
 global scrubs ptr: native_null()
 
@@ -67,9 +71,58 @@ fn wait_expected() -> int:
   set expected: ""
   return: 0
 
+# 1 for what is compared: a request the bot sent, except reads from Discord.
+fn counts(hit ptr) -> int:
+  return: json_has(hit, "reason") and not regex_test("^GET (/|discord)", json_string(hit, "route"))
+
+fn load_recorded(log string, skip int) -> int:
+  set recorded: json_retain(json_array())
+  set recorded_step: skip - 1
+  set lines: text_split(file_text(log, 0), "\n")
+  set count: 0
+  set steps: 0
+  set i: 0
+  while: i < json_size(lines)
+    set line: json_as_text(json_item(lines, i))
+    if: text_find(line, "STEP ", 0) == 0
+      if: steps > 0
+        call: json_push_text(recorded, "" + count)
+      set steps: steps + 1
+      set count: 0
+    else:
+      set hit: json_parse(line)
+      if: hit != native_null()
+        set count: count + counts(hit)
+    set i: i + 1
+  return: json_push_text(recorded, "" + count)
+
+fn step(title string) -> int:
+  set recorded_step: recorded_step + 1
+  return: note("STEP " + title)
+
+# A slow machine may need longer than a quiet moment to answer. So wait for as
+# many requests as were recorded; what is missing or too much shows when comparing.
+fn wait_recorded() -> int:
+  if: recorded == native_null()
+    return: 0
+  set wanted: text_to_int(json_as_text(json_item(recorded, recorded_step)))
+  set until: time_now() + 5.0
+  while: time_now() < until
+    set sent: 0
+    set i: log_seen
+    while: i < json_size(mock_requests)
+      set hit: json_item(mock_requests, i)
+      set sent: sent + (not regex_test("^GET (/|discord)", json_string(hit, "route")))
+      set i: i + 1
+    if: sent >= wanted
+      break
+    call: task_sleep(20.0)
+  return: 0
+
 # Waits until the bot has been quiet for a moment, then logs what it sent.
 fn settle(quiet float) -> int:
   call: wait_expected()
+  call: wait_recorded()
   set last: json_size(mock_requests)
   set until: time_now() + quiet / 1000.0
   while: time_now() < until
@@ -415,9 +468,9 @@ fn record(script string, log string) -> int:
         call: play(line)
       else:
         if: i > 0 and log_seen == 0
-          call: note("STEP start")
+          call: step("start")
           call: settle(1200.0)
-        call: note("STEP " + written)
+        call: step(written)
         call: play(line)
         call: settle(300.0)
     set i: i + 1
@@ -674,6 +727,8 @@ main:
   set code: 2
   switch: json_as_text(json_item(args, 1))
     case "record":
+      if: json_size(args) > 4
+        call: load_recorded(json_as_text(json_item(args, 4)), text_to_int(json_as_text(json_item(args, 5))))
       set code: record(first, second)
     case "compare":
       set code: compare(first, second)

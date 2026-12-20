@@ -6,6 +6,7 @@ answer POST api-m.sandbox.paypal.com/v2/invoicing/invoices 201 {"rel":"self","hr
 answer POST api-m.sandbox.paypal.com/v2/invoicing/invoices/INV2-AAAA/send 200 {"links":[{"rel":"self","href":"x"},{"rel":"payer-view","href":"https://www.sandbox.paypal.com/invoice/p/#AAAA"}]}
 answer POST api.stripe.com/v1/checkout/sessions 200 {"id":"cs_test_1","url":"https://checkout.stripe.com/c/pay/cs_test_1"}
 answer POST api.commerce.coinbase.com/charges 201 {"data":{"id":"charge-1","hosted_url":"https://commerce.coinbase.com/charges/ONE"}}
+scrub [A-Z][a-z]{2} \d+, \d{4}
 slash invoice.list
 typing invoice.create {"client":{"user":"200000000000000007"},"currency":{"typing":""}}
 typing invoice.create {"client":{"user":"200000000000000007"},"currency":{"typing":" us"}}

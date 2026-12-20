@@ -26,6 +26,13 @@ fi
 socat OPENSSL-LISTEN:443,cert=$tls/all.pem,verify=0,fork,reuseaddr TCP:127.0.0.1:8099 2> /dev/null &
 proxy=$!
 trap 'kill $proxy' EXIT
+# ffmpeg's result depends on the processor's features; without them it is the same everywhere.
+if command -v ffmpeg > /dev/null; then
+  mkdir -p /tmp/parity-bin
+  printf '#!/bin/sh\nexec %s -cpuflags 0 "$@"\n' "$(command -v ffmpeg)" > /tmp/parity-bin/ffmpeg
+  chmod +x /tmp/parity-bin/ffmpeg
+  export PATH=/tmp/parity-bin:$PATH
+fi
 # Debian's libmongoc is not built for ThreadSanitizer, so its own locks look like races.
 export TSAN_OPTIONS=ignore_noninstrumented_modules=1
 sleep 0.3
@@ -38,7 +45,9 @@ play() {
   [ -d "$2/files" ] && cp -r "$2/files/." "$3/run/"
   cd "$3/run" || exit 2
   for script in "$2"/script*.txt; do # script2.txt runs after a restart
-    "$tool" record "$script" "$3/part.log" > "$3/mock.txt" 2>&1 & local mock=$!
+    local known=()
+    [ -n "${RECORD:-}" ] || known=("$2/expected/log" "$(cat "$3/log" 2> /dev/null | grep -c '^STEP ')")
+    "$tool" record "$script" "$3/part.log" "${known[@]}" > "$3/mock.txt" 2>&1 & local mock=$!
     sleep 0.4
     "$1" >> "$3/bot.txt" 2>&1 & local pid=$!; echo $pid > bot.pid
     wait $mock || { echo "the script could not be played"; cat "$3/mock.txt"; return 1; }

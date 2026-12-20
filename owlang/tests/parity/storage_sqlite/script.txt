@@ -1,6 +1,8 @@
+answer GET /users/200000000000000007 200 {"id":"200000000000000007","username":"user07","discriminator":"0","avatar":""}
 answer GET /guilds/300000000000000001 200 {"id":"300000000000000001","name":"Test Server"}
 answer GET /guilds/300000000000000001/roles 200 [{"id":"300000000000000001","name":"@everyone"},{"id":"500000000000000010","name":"boss"}]
 answer GET /guilds/300000000000000001/invites 200 []
+scrub on \d{4}-\d{2}-\d{2}\)
 event GUILD_CREATE {"id":"300000000000000001","name":"Test Server","owner_id":"9","member_count":12,"roles":[{"id":"300000000000000001","name":"@everyone","permissions":"0"},{"id":"500000000000000010","name":"boss","permissions":"0"}],"channels":[{"id":"400000000000000001","type":0,"name":"general"}],"members":[],"presences":[],"voice_states":[]}
 slash joinrole.status
 slash rolemenu.list
@@ -10,3 +12,7 @@ slash rolemenu.create {"title":"Second","description":"Saved again","single":fal
 slash joinrole.disable
 channel 400000000000000004
 message 200000000000000011 3
+# Warnings of the Go bot, and a new one next to them.
+slash warnings {"user":{"user":"200000000000000007"}}
+slash warn {"user":{"user":"200000000000000007"},"reason":"after the move"}
+slash warnings {"user":{"user":"200000000000000007"}}

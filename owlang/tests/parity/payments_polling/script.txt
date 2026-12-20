@@ -28,6 +28,7 @@ answer GET api.coinbase.com/v2/accounts/page2 200 {"data":[{"id":"acc-sol","curr
 answer POST api.coinbase.com/v2/accounts/acc-btc/addresses 201 {"data":{"id":"a-btc","address":"bc1qtest"}}
 answer POST api.coinbase.com/v2/accounts/acc-usdc/addresses 200 {"data":{"id":"a-usdc","address":"0xabc"}}
 answer POST api.coinbase.com/v2/accounts/acc-sol/addresses 200 {"data":{"id":"a-sol","address":""}}
+scrub [A-Z][a-z]{2} \d+, \d{4}
 slash invoice.create {"client":{"user":"200000000000000007"},"amount":19.99,"description":"crypto"}
 button invoice_crypto:16
 button invoice_lang:16:fr

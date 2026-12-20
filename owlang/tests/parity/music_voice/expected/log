@@ -11,7 +11,7 @@ STEP slash play {"query":"yt: tone"}
 {"route":"VOICE 1","body":"{\"protocol\":\"udp\",\"data\":{\"address\":\"127.0.0.1\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\",\"port\":\"any\",\"mode\":\"aead_xchacha20_poly1305_rtpsize\"}}","reason":null,"sent_as":" null"}
 {"route":"POST /webhooks/100/token1?wait=true","body":"{\"components\":null,\"embeds\":[{\"title\":\"🎶 Now Playing\",\"description\":\"**[Tone \\u0026 \\u003cb\\u003e](https://tube.test/tone)**\\nDuration: `2:05` | Requested by: listener\\nBackend: `direct`\",\"color\":1947988}]}","reason":""}
 STEP music audio
-{"route":"AUDIO","body":"{\"frames\":201,\"digest\":\"ad1ff0b25ab0b98ab716bba81cdff3c50a2d0412fbb538f877d546757bd03fe0\",\"encrypted\":0,\"plain\":201,\"bad\":0,\"gaps\":0,\"reused\":0}","reason":null,"sent_as":" null"}
+{"route":"AUDIO","body":"{\"frames\":201,\"digest\":\"276f01cefbcf25c173affc4c22c8e222be440239e788aeba18e0847c52fde32e\",\"encrypted\":0,\"plain\":201,\"bad\":0,\"gaps\":0,\"reused\":0}","reason":null,"sent_as":" null"}
 STEP event VOICE_STATE_UPDATE {"guild_id":"300000000000000001","channel_id":"450000000000000002","user_id":"200000000000000002","session_id":"u2"}
 STEP slash play {"query":"yt: second"}
 {"route":"POST /interactions/500000000000000002/token2/callback","body":"{\"type\":5}","reason":""}

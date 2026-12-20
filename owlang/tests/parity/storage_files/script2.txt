@@ -1,3 +1,4 @@
+answer GET /users/200000000000000007 200 {"id":"200000000000000007","username":"user07","discriminator":"0","avatar":""}
 answer GET /guilds/300000000000000001 200 {"id":"300000000000000001","name":"Test Server"}
 answer GET /guilds/300000000000000001/roles 200 [{"id":"300000000000000001","name":"@everyone"},{"id":"500000000000000010","name":"boss"}]
 answer GET /guilds/300000000000000001/invites 200 []
@@ -5,3 +6,4 @@ slash joinrole.status
 slash rolemenu.list
 slash giveaway.list
 slash github.list
+slash warnings {"user":{"user":"200000000000000007"}}
