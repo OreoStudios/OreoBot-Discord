@@ -1,0 +1,14 @@
+{
+  "discord": {"token": "test-token", "guild_id": "300000000000000001"},
+  "tickets": {
+    "enabled": true, "staff_roles": "500000000000000001, nope,500000000000000002", "max_open_per_user": 2,
+    "categories": [
+      {"id": "support", "name": "Support", "emoji": "🎫", "description": "Get help", "staff_role": "500000000000000003", "subcategories": [
+        {"id": "bug", "name": "Bug", "emoji": "<:bug:123456789012345678>", "description": "Report a bug"},
+        {"id": "other", "name": "Other", "emoji": ":x:", "description": ""}]},
+      {"id": "sales", "name": "Sales", "emoji": "<a:coin:123456789012345679>", "description": "Buy"},
+      {"id": "plain", "name": "Plain", "emoji": "abc", "description": "No emoji", "staff_role": "none"}
+    ]
+  },
+  "database": {"driver": "sqlite"}
+}

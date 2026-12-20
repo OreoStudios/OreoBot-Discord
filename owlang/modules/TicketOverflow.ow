@@ -1,0 +1,124 @@
+import "Common.ow"
+
+# Creates ticket channels. Discord allows 50 channels per category, so a full
+# category gets overflow categories: " - Tickets 2", " - Tickets 3" and so on.
+
+# guild id -> 1 once its lock exists
+global ticket_locks ptr: native_null()
+
+# One ticket at a time per guild: two clicks must not both pass the limit, take
+# the same number or the last free place. Returns 0 when the bot is stopping.
+fn ticket_lock(guild string) -> int:
+  if: ticket_locks == native_null()
+    set ticket_locks: json_retain(json_object())
+  if: not json_has(ticket_locks, guild)
+    call: json_set_int(ticket_locks, guild, 1)
+    call: ticket_unlock(guild)
+  while: queue_pop("ticket-lock-" + guild, 1000.0) == ""
+    if: runtime_stopping()
+      return: 0
+  return: 1
+
+fn ticket_unlock(guild string) -> int:
+  return: queue_push("ticket-lock-" + guild, "free")
+
+# Discord refuses names above 100 characters.
+fn ticket_overflow_name(primary string, number int) -> string:
+  set suffix: " - Tickets " + number
+  return: text_sub_runes(text_trim(primary, ""), 0, 100 - text_runes(suffix)) + suffix
+
+fn ticket_category_problem(id string) -> string:
+  return: "configured ticket category " + id + " does not exist or is not a Discord category; run /ticket setup"
+
+# The category with this id when it still has room, else native_null().
+fn ticket_open_category(channels ptr, id string) -> ptr:
+  set category: list_by(channels, "id", id)
+  if: category == native_null() or json_number(category, "type") != 4
+    return: native_null()
+  set children: 0
+  set i: 0
+  while: i < json_size(channels)
+    if: json_string(json_item(channels, i), "parent_id") == id
+      set children: children + 1
+    set i: i + 1
+  if: children >= 50
+    return: native_null()
+  return: category
+
+# The primary category, or the first recorded overflow category with room.
+# native_null() means a new one is needed. Only recorded ids are used, never an
+# unrelated category that happens to have a similar name.
+fn ticket_select_parent(channels ptr, primary string, recorded ptr) -> ptr:
+  set found: ticket_open_category(channels, primary)
+  set i: 0
+  while: found == native_null() and i < json_size(recorded)
+    set found: ticket_open_category(channels, json_as_text(json_item(recorded, i)))
+    set i: i + 1
+  return: found
+
+fn ticket_overflow_ids(guild string, primary string) -> ptr:
+  return: json_get(json_get(ticket_state(guild), "overflow_categories"), primary)
+
+fn ticket_failure(reason string) -> ptr:
+  set out: json_object()
+  call: json_set_text(out, "error", reason)
+  return: out
+
+# Creates and records one more category with the permissions of the first one.
+# Returns the category, or {"error": reason}.
+fn ticket_add_overflow(guild string, category ptr) -> ptr:
+  set primary: json_string(category, "id")
+  set body: json_object()
+  call: json_set_text(body, "name", ticket_overflow_name(json_string(category, "name"), json_size(ticket_overflow_ids(guild, primary)) + 2))
+  call: json_set_int(body, "type", 4)
+  if: json_size(json_get(category, "permission_overwrites")) > 0
+    call: json_set(body, "permission_overwrites", json_get(category, "permission_overwrites"))
+  set made: discord_create_channel(guild, body)
+  if: not discord_ok(made)
+    return: ticket_failure("cannot create ticket overflow category (Manage Channels permission required): " + discord_error(made))
+  set id: json_string(discord_data(made), "id")
+  set ids: child_array(child_object(ticket_state(guild), "overflow_categories"), primary)
+  call: json_push_text(ids, id)
+  set problem: guild_save(guild)
+  if: problem != ""
+    # A category nobody recorded would never be used again.
+    call: json_remove_at(ids, json_size(ids) - 1)
+    call: discord_delete_channel(id)
+    return: ticket_failure("cannot save ticket overflow category: " + problem)
+  return: discord_data(made)
+
+# Call with the guild's ticket lock held. primary "" creates the channel
+# outside any category. Returns the channel, or {"error": reason}.
+fn ticket_create_channel(guild string, primary string, name string, overwrites ptr) -> ptr:
+  set body: json_object()
+  call: json_set_text(body, "name", name)
+  call: json_set_int(body, "type", 0)
+  call: json_set(body, "permission_overwrites", overwrites)
+  if: primary == ""
+    set made: discord_create_channel(guild, body)
+    if: not discord_ok(made)
+      return: ticket_failure(discord_error(made))
+    return: discord_data(made)
+  set attempt: 0
+  while: attempt < 6
+    set listed: discord_call("GET", "/guilds/" + guild + "/channels", native_null())
+    if: not discord_ok(listed)
+      return: ticket_failure("cannot load Discord categories: " + discord_error(listed))
+    set channels: discord_data(listed)
+    set category: list_by(channels, "id", primary)
+    if: json_number(category, "type") != 4
+      return: ticket_failure(ticket_category_problem(primary))
+    set parent: ticket_select_parent(channels, primary, ticket_overflow_ids(guild, primary))
+    if: parent == native_null()
+      set parent: ticket_add_overflow(guild, category)
+      if: json_has(parent, "error")
+        return: parent
+    call: json_set_text(body, "parent_id", json_string(parent, "id"))
+    set made: discord_create_channel(guild, body)
+    if: discord_ok(made)
+      return: discord_data(made)
+    if: not contains(discord_error(made), "CHANNEL_PARENT_MAX_CHANNELS")
+      return: ticket_failure("cannot create ticket channel: " + discord_error(made))
+    # Somebody else filled that category meanwhile: look again.
+    set attempt: attempt + 1
+  return: ticket_failure("ticket categories filled during creation; please retry")
