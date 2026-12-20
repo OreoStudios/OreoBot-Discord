@@ -1,0 +1,69 @@
+# Giveaways: overdue ones end at the start, once.
+scrub \w{3} \d\d, \d{4} \d\d:\d\d
+scrub (<@\d+>[, ]*){2,}
+answer GET /guilds/300000000000000001/roles 200 [{"id":"500000000000000010","name":"boss"}]
+wait 1500
+slash giveaway.list
+
+slash giveaway.create {"channel":{"channel":"400000000000000001"},"prize":"A {id} & <b>","duration":"1h30m"}
+capture first giveaway_enter:(\d+)
+slash giveaway.create {"channel":{"channel":"400000000000000002"},"prize":"Two","duration":" 2D ","winners":2}
+capture second giveaway_enter:(\d+)
+slash giveaway.create {"channel":{"channel":"400000000000000003"},"prize":"Many","duration":"1.5h","winners":50}
+capture many giveaway_enter:(\d+)
+slash giveaway.create {"channel":{"channel":"400000000000000003"},"prize":"Few","duration":"90m0.5s","winners":-4}
+slash giveaway.create {"channel":{"channel":"400000000000000003"},"prize":"x","duration":"soon"}
+slash giveaway.create {"channel":{"channel":"400000000000000003"},"prize":"x","duration":"10"}
+slash giveaway.create {"channel":{"channel":"400000000000000003"},"prize":"x","duration":"0"}
+slash giveaway.create {"channel":{"channel":"400000000000000003"},"prize":"x","duration":"-5m"}
+slash giveaway.create {"channel":{"channel":"400000000000000003"},"prize":"x","duration":"1.5d"}
+slash giveaway.create {"channel":{"channel":"400000000000000003"},"prize":"x","duration":"1h 5m"}
+once POST /channels/400000000000000066/messages 403 {"message":"Missing Access","code":50001}
+slash giveaway.create {"channel":{"channel":"400000000000000066"},"prize":"x","duration":"1h"}
+slash giveaway.list
+
+# Entering, leaving, gone.
+member {"user":{"id":"200000000000000051","username":"ann","discriminator":"0","avatar":""},"roles":[],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+button giveaway_enter:${first}
+button giveaway_enter:${second}
+button giveaway_enter:${many}
+button giveaway_enter:910000000000000004
+button giveaway_enter:pending
+button giveaway_enter:910000000000000006
+button giveaway_ended_910000000000000004
+slash giveaway.list
+member {"user":{"id":"200000000000000052","username":"ben","discriminator":"0","avatar":""},"roles":[],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+button giveaway_enter:${second}
+button giveaway_enter:${first}
+button giveaway_enter:${first}
+
+# An administrator through a role name.
+member {"user":{"id":"200000000000000009","username":"chief","discriminator":"0","avatar":""},"roles":["500000000000000010"],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+slash giveaway.list
+slash giveaway.end {"giveaway_id":"1"}
+slash giveaway.reroll {"giveaway_id":"1"}
+slash giveaway.reroll {"giveaway_id":"${second}"}
+slash giveaway.end {"giveaway_id":"${second}"}
+slash giveaway.end {"giveaway_id":"${second}"}
+slash giveaway.reroll {"giveaway_id":"${second}"}
+slash giveaway.reroll {"giveaway_id":"${second}","keep":"<@200000000000000051> <@!200000000000000051>, 200000000000000052"}
+slash giveaway.reroll {"giveaway_id":"${second}","keep":"nobody <@200000000000000099> 200000000000000098 <@&5>"}
+slash giveaway.reroll {"giveaway_id":"${second}","keep":"<@!200000000000000051>"}
+slash giveaway.end {"giveaway_id":"${first}"}
+slash giveaway.reroll {"giveaway_id":"${first}"}
+slash giveaway.reroll {"giveaway_id":"910000000000000005"}
+slash giveaway.reroll {"giveaway_id":"${many}","keep":"1"}
+slash giveaway.end {"giveaway_id":"${many}"}
+slash giveaway.reroll {"giveaway_id":"${many}","keep":"200000000000000051"}
+
+# The timer, with the closing edit failing.
+slash giveaway.create {"channel":{"channel":"400000000000000005"},"prize":"Quick","duration":"4s"}
+capture quick giveaway_enter:(\d+)
+button giveaway_enter:${quick}
+once PATCH /channels/400000000000000005/messages/${quick} 403 {"message":"Missing Access","code":50001}
+wait 4500
+button giveaway_enter:${quick}
+slash giveaway.end {"giveaway_id":"${quick}"}
+
+# Ends some time after the restart.
+slash giveaway.create {"channel":{"channel":"400000000000000007"},"prize":"After the restart","duration":"12s"}

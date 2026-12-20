@@ -1,0 +1,8 @@
+# After a restart.
+wait 1500
+slash giveaway.list
+wait 11000
+slash giveaway.list
+member {"user":{"id":"200000000000000002","username":"plain","discriminator":"0","avatar":""},"roles":[],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+slash giveaway.list
+slash giveaway.create {"channel":{"channel":"400000000000000001"},"prize":"No","duration":"1h"}
