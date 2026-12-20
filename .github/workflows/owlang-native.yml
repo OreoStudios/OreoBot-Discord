@@ -1,0 +1,65 @@
+name: OreoBot native OWLang
+on:
+  push:
+    branches: [main, owlang-rewrite]
+  pull_request:
+    paths: ['owlang/**', 'lang.yml', 'config.example.json', '.github/workflows/owlang-native.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container:
+      image: debian:trixie # its libcurl has WebSocket support
+      options: --security-opt seccomp=unconfined # for ThreadSanitizer
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: ['address,undefined', 'thread', '']
+    env:
+      SAN: ${{ matrix.sanitizer }}
+      OWLANG: ${{ github.workspace }}/.build/ow-lang
+    steps:
+      - name: Install git
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git
+      - uses: actions/checkout@v4
+      - name: Install the build packages
+        run: apt-get install -y --no-install-recommends $(cat owlang/packages.txt) socat openssl
+      - name: Read the pinned compiler version
+        id: pin
+        run: sed -n '/name. "owsystem"/,$s/.*commit. "\(.*\)"/commit=\1/p' owlang/dependencies.lock.yml >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: OW-Programing-Language/ow-lang
+          ref: ${{ steps.pin.outputs.commit }}
+          path: .build/ow-lang
+      - name: Build the compiler
+        run: |
+          for try in 1 2 3; do # Maven Central is sometimes unreachable
+            mvn -q -B -ntp -f "$OWLANG/pom.xml" -DskipTests package && exit 0
+            sleep 20
+          done
+          exit 1
+      - name: Build the bot
+        run: |
+          sh owlang/build.sh owlang/main.ow /tmp/oreobot
+      - name: Unit tests
+        run: |
+          for test in owlang/tests/*_test.ow; do
+            name=$(basename "$test" .ow)
+            sh owlang/build.sh "$test" "/tmp/$name"
+            mkdir -p "/tmp/run/$name"
+            (cd "/tmp/run/$name" && "/tmp/$name")
+          done
+      - name: Check that the build is reproducible
+        if: matrix.sanitizer == ''
+        run: |
+          sh owlang/build.sh owlang/main.ow /tmp/again/oreobot
+          cmp /tmp/oreobot /tmp/again/oreobot
+      - uses: actions/upload-artifact@v4
+        if: matrix.sanitizer == ''
+        with:
+          name: oreobot-linux-amd64
+          path: /tmp/oreobot

@@ -16,3 +16,9 @@ data/
 # OS
 .DS_Store
 Thumbs.db
+
+# OWLang dependencies
+.ow/
+!owlang/tests/parity/**/data/
+!owlang/tests/parity/**/*.db
+owlang/out/

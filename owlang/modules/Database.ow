@@ -1,0 +1,141 @@
+import "Config.ow"
+
+# Warnings and moderation cases. Drivers: "sqlite" (data/bot.db, same tables as
+# the Go bot) and "mongodb", which the Go bot also stores as JSON files under
+# data/mongodb_fallback.
+global store_kind string: ""
+global store_db ptr: native_null()
+
+# Returns "" or an error text. After an error, store_ready() stays 0.
+fn store_open() -> string:
+  set driver: cfg_text("database.driver")
+  switch: driver
+    case "sqlite":
+      return: store_open_sqlite(cfg_text("database.sqlite.path"))
+    case "mongodb":
+      call: file_mkdirs("data/mongodb_fallback")
+      set store_kind: "files"
+      call: log_line("INFO", "db mongodb fallback initialised path=data/mongodb_fallback")
+      return: ""
+    default:
+      return: "unsupported database driver: " + driver + " (use \"sqlite\" or \"mongodb\")"
+
+fn store_open_sqlite(path string) -> string:
+  set slash: text_find_last(path, "/")
+  if: slash > 0
+    call: file_mkdirs(text_sub(path, 0, slash))
+  set store_db: db_open(path)
+  if: store_db == native_null()
+    return: "sqlite open: cannot open " + path
+  set schema: json_parse("[\"CREATE TABLE IF NOT EXISTS warnings (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT NOT NULL, user_id TEXT NOT NULL, mod_id TEXT NOT NULL, reason TEXT NOT NULL, timestamp TEXT NOT NULL)\",\"CREATE INDEX IF NOT EXISTS idx_warnings_guild_user ON warnings(guild_id, user_id)\",\"CREATE TABLE IF NOT EXISTS mod_cases (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT NOT NULL, user_id TEXT NOT NULL, mod_id TEXT NOT NULL, action TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', duration TEXT NOT NULL DEFAULT '', timestamp TEXT NOT NULL)\",\"CREATE INDEX IF NOT EXISTS idx_mod_cases_guild_user ON mod_cases(guild_id, user_id)\"]")
+  set i: 0
+  while: i < json_size(schema)
+    if: db_query(store_db, json_as_text(json_item(schema, i)), native_null()) == native_null()
+      set reason: db_error(store_db)
+      call: db_close(store_db)
+      set store_db: native_null()
+      return: "sqlite schema: " + reason
+    set i: i + 1
+  set store_kind: "sqlite"
+  call: log_line("INFO", "db sqlite initialised path=" + path)
+  return: ""
+
+fn store_ready() -> int:
+  return: store_kind != ""
+
+fn store_close() -> int:
+  if: store_db != native_null()
+    call: db_close(store_db)
+    set store_db: native_null()
+  set store_kind: ""
+  return: 0
+
+# The two ids every statement starts with; push more values after them.
+fn store_args(a string, b string) -> ptr:
+  set out: json_array()
+  call: json_push_text(out, a)
+  call: json_push_text(out, b)
+  return: out
+
+# NULL on failure, after logging why.
+fn store_query(sql string, args ptr) -> ptr:
+  set rows: db_query(store_db, sql, args)
+  if: rows == native_null()
+    call: log_line("ERROR", "database: " + db_error(store_db))
+  return: rows
+
+fn store_file(name string) -> string:
+  return: "data/mongodb_fallback/" + name + ".json"
+
+fn store_read_file(name string) -> ptr:
+  set doc: json_parse(file_text(store_file(name), 0))
+  if: json_kind(doc) != "array"
+    return: json_array()
+  return: doc
+
+# Returns 1 when stored.
+fn store_add_warning(guild string, user string, moderator string, reason string, when string) -> int:
+  if: store_kind == "sqlite"
+    set args: store_args(guild, user)
+    call: json_push_text(args, moderator)
+    call: json_push_text(args, reason)
+    call: json_push_text(args, when)
+    return: store_query("INSERT INTO warnings (guild_id, user_id, mod_id, reason, timestamp) VALUES (?, ?, ?, ?, ?)", args) != native_null()
+  set name: "warnings_" + guild + "_" + user
+  set all: store_read_file(name)
+  set item: json_object()
+  call: json_set_int(item, "id", json_size(all) + 1)
+  call: json_set_text(item, "reason", reason)
+  call: json_set_text(item, "mod_id", moderator)
+  call: json_set_text(item, "timestamp", when)
+  call: json_push(all, item)
+  return: file_write(store_file(name), json_write(all, 1)) == 0
+
+# Array of {id, mod_id, reason, timestamp}, oldest first.
+fn store_warnings(guild string, user string) -> ptr:
+  if: store_kind == "sqlite"
+    return: store_query("SELECT id, mod_id, reason, timestamp FROM warnings WHERE guild_id = ? AND user_id = ? ORDER BY id", store_args(guild, user))
+  return: store_read_file("warnings_" + guild + "_" + user)
+
+fn store_clear_warnings(guild string, user string) -> int:
+  if: store_kind == "sqlite"
+    return: store_query("DELETE FROM warnings WHERE guild_id = ? AND user_id = ?", store_args(guild, user)) != native_null()
+  return: file_remove(store_file("warnings_" + guild + "_" + user)) == 0
+
+fn store_add_case(guild string, user string, moderator string, action string, reason string, duration string, when string) -> int:
+  if: store_kind == "sqlite"
+    set args: store_args(guild, user)
+    call: json_push_text(args, moderator)
+    call: json_push_text(args, action)
+    call: json_push_text(args, reason)
+    call: json_push_text(args, duration)
+    call: json_push_text(args, when)
+    return: store_query("INSERT INTO mod_cases (guild_id, user_id, mod_id, action, reason, duration, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?)", args) != native_null()
+  set all: store_read_file("modcases_" + guild)
+  set item: json_object()
+  call: json_set_int(item, "id", json_size(all) + 1)
+  call: json_set_text(item, "guild_id", guild)
+  call: json_set_text(item, "user_id", user)
+  call: json_set_text(item, "mod_id", moderator)
+  call: json_set_text(item, "action", action)
+  call: json_set_text(item, "reason", reason)
+  if: duration != ""
+    call: json_set_text(item, "duration", duration)
+  call: json_set_text(item, "timestamp", when)
+  call: json_push(all, item)
+  return: file_write(store_file("modcases_" + guild), json_write(all, 1)) == 0
+
+# Newest first.
+fn store_cases(guild string, user string, limit int) -> ptr:
+  if: store_kind == "sqlite"
+    set args: store_args(guild, user)
+    call: json_push(args, json_int(limit))
+    return: store_query("SELECT id, guild_id, user_id, mod_id, action, reason, duration, timestamp FROM mod_cases WHERE guild_id = ? AND user_id = ? ORDER BY id DESC LIMIT ?", args)
+  set all: store_read_file("modcases_" + guild)
+  set out: json_array()
+  set i: json_size(all) - 1
+  while: i >= 0 and json_size(out) < limit
+    if: json_string(json_item(all, i), "user_id") == user
+      call: json_push(out, json_item(all, i))
+    set i: i - 1
+  return: out
