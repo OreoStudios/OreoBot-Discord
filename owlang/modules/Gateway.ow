@@ -1,0 +1,58 @@
+import "Common.ow"
+
+# Plumbing the payment providers share. A provider call returns a record;
+# "error" in it holds the reason when the call failed.
+
+# URL of the method's error text as the Go bot words it: Post "https://...": reason
+fn gateway_unreachable(method string, url string, reply ptr) -> string:
+  return: text_upper(text_sub(method, 0, 1)) + text_lower(text_sub(method, 1, -1)) + " \"" + url + "\": " + http_error(reply)
+
+# body may be native_null(). Secrets belong in headers, never in the URL.
+fn gateway_call(method string, url string, headers string, body ptr) -> ptr:
+  return: http_request(method, url, "User-Agent: OreoBot\n" + headers, body, native_null())
+
+fn gateway_failed(reason string) -> ptr:
+  set out: json_object()
+  call: json_set_text(out, "error", reason)
+  return: out
+
+fn gateway_problem(result ptr) -> string:
+  return: json_string(result, "error")
+
+# An id or code placed in a URL path: it cannot add a path segment or a query.
+fn gateway_part(text string) -> string:
+  return: text_replace(url_encode(text), "+", "%20")
+
+# Why a body is not a JSON object, in the words of Go's decoder; "" when it is one.
+fn gateway_json_problem(body string) -> string:
+  set text: text_trim(body, "")
+  if: text == ""
+    return: "unexpected end of JSON input"
+  set kind: json_kind(json_parse(text))
+  if: text == "null" or kind == "object"
+    return: ""
+  if: not regex_test("^[\\[{\"0-9tfn-]", text)
+    return: "invalid character '" + text_sub_runes(text, 0, 1) + "' looking for beginning of value"
+  if: json_parse(text) == native_null()
+    return: "unexpected end of JSON input"
+  return: "json: cannot unmarshal " + kind + " into Go value"
+
+# Digits before the decimal point: how Go turns a float into an integer.
+fn gateway_whole(value float) -> string:
+  set digits: regex_replace("\\..*$", text_fixed(value, 20), "")
+  if: digits == "-0"
+    return: "0"
+  return: digits
+
+fn invoice_tag(number int) -> string:
+  return: "INV-" + text_pad(number, 4)
+
+# The invoice amount plus a handling fee (0.1 is 10%).
+fn gateway_total(invoice ptr, fee float) -> float:
+  if: fee > 0.0
+    return: json_decimal(invoice, "amount") * (1.0 + fee)
+  return: json_decimal(invoice, "amount")
+
+# Currency of the invoice, else of the provider, else USD.
+fn gateway_currency(invoice ptr, provider string) -> string:
+  return: first_text(first_text(json_string(invoice, "currency"), cfg_text("payment." + provider + ".currency")), "USD")

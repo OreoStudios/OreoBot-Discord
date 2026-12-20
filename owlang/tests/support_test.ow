@@ -1,0 +1,226 @@
+import "@owcord/native/testing/MockDiscord.ow"
+import "../modules/Commissions.ow"
+
+# Tickets and commissions: the rules a parity script cannot show, above all
+# what happens when several people click at the same moment.
+
+global test_guild string: "300000000000000001"
+
+fn fresh_guild() -> int:
+  call: json_remove(guild_states, test_guild)
+  call: file_remove(guild_path(test_guild))
+  call: guild_state(test_guild)
+  return: mock_clear()
+
+# ---- simultaneous interactions ----
+
+# payload: {"kind":"component"|"modal","id":custom id,"user":id,"data":{...}}
+fn press(unused int) -> int:
+  set order: json_parse(task_payload())
+  set event: json_object()
+  call: json_set(event, "id", json_get(order, "n"))
+  call: json_set_text(event, "token", "t")
+  call: json_set_text(event, "application_id", "100")
+  call: json_set_text(event, "guild_id", test_guild)
+  call: json_set_text(event, "channel_id", json_string(order, "channel"))
+  call: json_set(event, "data", json_get(order, "data"))
+  call: json_set(child_object(child_object(event, "member"), "user"), "id", json_get(order, "user"))
+  set id: discord_custom_id(event)
+  if: json_string(order, "kind") == "modal"
+    call: commissions_modal(id, event)
+  else:
+    if: not tickets_component(id, event)
+      call: commissions_component(id, event)
+  call: queue_push("pressed", "1")
+  return: 0
+
+# Everybody at once; same_user 1 lets one person click every time.
+fn press_together(count int, kind string, channel string, data string, same_user int) -> int:
+  set i: 0
+  while: i < count
+    set user: 200000000 + i
+    if: same_user
+      set user: 200000000
+    call: ow_rt_spawn(native_callback("press"), "{\"n\":\"" + (i + 1) + "\",\"kind\":\"" + kind + "\",\"channel\":\"" + channel + "\",\"user\":\"" + user + "\",\"data\":" + data + "}")
+    set i: i + 1
+  set i: 0
+  while: i < count
+    call: mock_check(queue_pop("pressed", 10000.0) != "", "a click was not handled")
+    set i: i + 1
+  return: 0
+
+# Every "number" of open tickets or commissions, sorted: "1,2,3".
+fn open_numbers(open ptr) -> string:
+  set out: ""
+  set number: 1
+  while: number < 50
+    set ids: json_keys(open)
+    set i: 0
+    while: i < json_size(ids)
+      if: json_number(json_get(open, json_as_text(json_item(ids, i))), "number") == number
+        set out: out + "," + number
+      set i: i + 1
+    set number: number + 1
+  return: out
+
+fn test_ticket_limit() -> int:
+  call: fresh_guild()
+  call: press_together(8, "component", "1", "{\"custom_id\":\"ticket_subcategory_select\",\"values\":[\"help\"]}", 1)
+  call: mock_same(open_numbers(json_get(ticket_state(test_guild), "open_tickets")), ",1,2", "one user, limit two")
+  call: mock_check(mock_count("^POST /guilds/.*/channels") == 2, "two channels")
+  set refused: 0
+  set i: 0
+  while: i < json_size(mock_requests)
+    set refused: refused + contains(json_string(json_item(mock_requests, i), "body"), "already have 2 open")
+    set i: i + 1
+  call: mock_check(refused == 6, "six refusals, got " + refused)
+  return: 0
+
+# Counting, choosing a category and creating must finish before the next one
+# starts, or two tickets would take the same place or number.
+fn test_tickets_in_turn() -> int:
+  call: fresh_guild()
+  call: cfg_set("tickets.discord_category", json_text("77"))
+  call: mock_answer("GET /guilds/" + test_guild + "/channels", 200, "[{\"id\":\"77\",\"type\":4,\"name\":\"T\"}]")
+  call: press_together(6, "component", "1", "{\"custom_id\":\"ticket_subcategory_select\",\"values\":[\"help\"]}", 0)
+  set order: ""
+  set i: 0
+  while: i < json_size(mock_requests)
+    set route: json_string(json_item(mock_requests, i), "route")
+    if: starts_with(route, "GET /guilds")
+      set order: order + "L"
+    if: starts_with(route, "POST /guilds")
+      set order: order + "C"
+    if: starts_with(route, "POST /channels")
+      set order: order + "M"
+    if: starts_with(route, "POST /webhooks")
+      set order: order + "F"
+    set i: i + 1
+  call: mock_same(order, "LCMFLCMFLCMFLCMFLCMFLCMF", "one ticket after the other")
+  call: mock_same(open_numbers(json_get(ticket_state(test_guild), "open_tickets")), ",1,2,3,4,5,6", "ticket numbers")
+  return: cfg_set("tickets.discord_category", json_text(""))
+
+fn test_commissions_together() -> int:
+  call: fresh_guild()
+  call: press_together(8, "modal", "1", "{\"custom_id\":\"commission_form:logo\",\"components\":[]}", 1)
+  call: mock_same(open_numbers(commission_open_list(test_guild)), ",1,2,3,4,5,6,7,8", "commission numbers")
+  call: mock_check(mock_count("^POST /guilds/.*/channels") == 8, "one channel per order")
+  set channel: json_as_text(json_item(json_keys(commission_open_list(test_guild)), 0))
+  set amount: "{\"custom_id\":\"commission_quote_modal:" + channel + "\",\"components\":[{\"type\":1,\"components\":[{\"custom_id\":\"amount\",\"value\":\"5\"}]}]}"
+  call: press_together(6, "modal", "1", amount, 0)
+  call: mock_check(json_size(json_get(json_get(commission_open_list(test_guild), channel), "quotes")) == 6, "every quote is kept")
+  return: 0
+
+# Two people confirm the same closing: nothing is closed twice by accident in
+# the stored state, and the channel of nobody else is touched.
+fn test_closing_together() -> int:
+  call: fresh_guild()
+  call: json_set(json_get(ticket_state(test_guild), "open_tickets"), "55", json_parse("{\"channel_id\":\"55\",\"user_id\":\"1\",\"number\":1}"))
+  call: json_set(json_get(ticket_state(test_guild), "open_tickets"), "56", json_parse("{\"channel_id\":\"56\",\"user_id\":\"1\",\"number\":2}"))
+  call: press_together(3, "component", "55", "{\"custom_id\":\"ticket_close_confirm\"}", 0)
+  call: mock_same(open_numbers(json_get(ticket_state(test_guild), "open_tickets")), ",2", "only the closed one is gone")
+  return: mock_check(mock_count("^DELETE /channels/56") == 0, "other ticket untouched")
+
+# A commission closed while a request was running stays closed.
+fn test_no_resurrection() -> int:
+  call: fresh_guild()
+  set ticket: json_parse("{\"channel_id\":\"60\",\"user_id\":\"7\",\"number\":1,\"discussion_thread_id\":\"61\",\"log_message_id\":\"62\",\"log_channel_id\":\"63\"}")
+  call: commission_store_log(test_guild, ticket)
+  call: commission_client_message(test_guild, ticket, json_parse("{\"id\":\"5\",\"content\":\"x\",\"author\":{\"id\":\"7\"}}"))
+  call: mock_check(mock_count("^POST /channels/61/messages") == 1, "message mirrored")
+  return: mock_check(json_size(commission_open_list(test_guild)) == 0, "closed commissions stay closed")
+
+# ---- overflow categories ----
+
+fn children(channels ptr, parent string, count int) -> ptr:
+  while: count > 0
+    set child: json_object()
+    call: json_set_text(child, "id", parent + "-" + count)
+    call: json_set_int(child, "type", mod(count, 3))
+    call: json_set_text(child, "parent_id", parent)
+    call: json_push(channels, child)
+    set count: count - 1
+  return: channels
+
+fn chosen(channels ptr, recorded string) -> string:
+  return: json_string(ticket_select_parent(channels, "primary", json_parse(recorded)), "id")
+
+fn two_categories() -> ptr:
+  return: json_parse("[{\"id\":\"primary\",\"type\":4,\"name\":\"Support\"},{\"id\":\"overflow\",\"type\":4,\"name\":\"Support - Tickets 2\"}]")
+
+fn test_overflow() -> int:
+  call: mock_same(chosen(children(two_categories(), "primary", 49), "[\"overflow\"]"), "primary", "room in the first")
+  set full: children(two_categories(), "primary", 50)
+  call: mock_same(chosen(children(json_copy(full), "overflow", 49), "[\"overflow\"]"), "overflow", "first is full")
+  call: mock_same(chosen(children(json_copy(full), "overflow", 50), "[\"overflow\"]"), "", "both are full")
+  call: mock_same(chosen(full, "[]"), "", "not recorded, not used")
+  call: mock_same(chosen(full, "[\"deleted\"]"), "", "recorded but deleted")
+  set name: ticket_overflow_name(text_replace("0123456789", "0", "🎫🎫🎫") + text_pad(0, 40) + text_pad(0, 40) + text_pad(0, 40), 12)
+  call: mock_check(text_runes(name) == 100 and ends_with(name, " - Tickets 12"), "name limit: " + name)
+  # The new category cannot be recorded: it is removed again.
+  call: fresh_guild()
+  call: file_rename("data/guilds", "data/guilds.kept")
+  call: file_write("data/guilds", "in the way")
+  set made: ticket_add_overflow(test_guild, json_item(two_categories(), 0))
+  call: file_remove("data/guilds")
+  call: file_rename("data/guilds.kept", "data/guilds")
+  call: mock_check(starts_with(json_string(made, "error"), "cannot save ticket overflow category: "), "save failure: " + json_write(made, 0))
+  call: mock_check(json_size(ticket_overflow_ids(test_guild, "primary")) == 0 and mock_count("^DELETE /channels/") == 1, "unrecorded category removed")
+  return: 0
+
+# ---- texts ----
+
+fn emoji_of(text string) -> string:
+  return: json_write(ticket_component_emoji(text), 0)
+
+fn refused_amount(amount string) -> int:
+  call: mock_clear()
+  set event: json_parse("{\"id\":\"9\",\"token\":\"t\",\"guild_id\":\"" + test_guild + "\",\"member\":{\"user\":{\"id\":\"7\"}},\"data\":{\"components\":[{\"components\":[{\"custom_id\":\"amount\",\"value\":\"" + amount + "\"}]}]}}")
+  call: commission_quote_submit(event, "none")
+  return: mock_check(contains(json_string(mock_find("/callback"), "body"), "Invalid quote amount"), "amount " + amount)
+
+fn test_texts() -> int:
+  call: mock_check(starts_with("é🎫x", "é🎫") and ends_with("é🎫x", "🎫x") and not ends_with("x", "éx"), "text ends beyond ASCII")
+  call: mock_same(emoji_of("🎫"), "{\"name\":\"🎫\"}", "unicode emoji")
+  call: mock_same(emoji_of("<:a:1>"), "{\"name\":\"a\",\"id\":\"1\"}", "custom emoji")
+  call: mock_same(emoji_of("<a:b:2>"), "{\"name\":\"b\",\"id\":\"2\",\"animated\":true}", "animated emoji")
+  call: mock_check(ticket_component_emoji("") == native_null() and ticket_component_emoji(":x:") == native_null() and ticket_component_emoji("<:id>") == native_null() and ticket_component_emoji("<a:x>") == native_null(), "not an emoji")
+  call: cfg_set("commissions.services", json_parse("[{\"name\":\"Logo Design\",\"starting_price\":\"Starting at $50\"},{\"name\":\"logo\"}]"))
+  call: mock_same(json_string(commission_find_service_by_name("Logo Design"), "starting_price"), "Starting at $50", "service by name")
+  call: mock_check(commission_find_service_by_name("Logo") == native_null(), "service names keep their case")
+  call: mock_same(commission_default_invoice_currency(), "USD", "default currency")
+  call: cfg_set("payment.coinbase.currency", json_text("gbp"))
+  call: mock_same(commission_default_invoice_currency(), "GBP", "coinbase currency")
+  call: cfg_set("payment.stripe.currency", json_text("eur"))
+  call: mock_same(commission_default_invoice_currency(), "EUR", "stripe currency")
+  call: mock_same(commission_truncate("abcdef", 6) + commission_truncate("abcdefg", 6) + commission_safe_value("  "), "abcdefabc...*None provided*", "truncated")
+  call: refused_amount("inf")
+  call: refused_amount("NaN")
+  call: refused_amount("0x10")
+  call: refused_amount("1e999")
+  call: refused_amount("")
+  set message: json_object()
+  call: commission_add_details(message, json_parse("{\"created_at\":\"2026-01-05T09:07:30+02:00\"}"), "en")
+  set embed: json_item(json_get(message, "embeds"), 0)
+  call: mock_same(json_string(json_get(embed, "footer"), "text"), "Commission opened • Jan 5, 2026 09:07", "opening time")
+  return: mock_same(json_string(embed, "timestamp"), "2026-01-05T09:07:30+02:00", "timestamp")
+
+main:
+  call: runtime_start()
+  set config: json_retain(json_parse("{\"tickets\":{\"max_open_per_user\":2}}"))
+  set lang_all: json_retain(json_parse("{\"en\":{\"ticket_max_open\":\"You already have {count} open\",\"commission_ticket_footer\":\"Commission opened • {date}\"}}"))
+  call: file_mkdirs("data/guilds")
+  call: mock_start()
+  call: discord_start("test-token", 1)
+  call: mock_check(discord_wait_ready(5.0), "start")
+  call: test_ticket_limit()
+  call: test_tickets_in_turn()
+  call: test_commissions_together()
+  call: test_closing_together()
+  call: test_no_resurrection()
+  call: test_overflow()
+  call: test_texts()
+  call: discord_stop()
+  if: mock_failures == 0
+    print: "support test passed"
+  call: process_exit(mock_failures > 0)

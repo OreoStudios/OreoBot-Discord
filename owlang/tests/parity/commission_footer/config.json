@@ -1,0 +1,5 @@
+{
+  "discord": {"token": "test-token", "guild_id": "300000000000000001"},
+  "commissions": {"paypal_email": "shop@example.com", "panel_channel": "400000000000000010"},
+  "database": {"driver": "sqlite"}
+}

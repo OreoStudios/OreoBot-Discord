@@ -1,0 +1,102 @@
+# Issuing, translating and cancelling invoices with PayPal, Stripe and Coinbase Commerce.
+answer GET /users/200000000000000007 200 {"id":"200000000000000007","username":"client","discriminator":"0","avatar":""}
+answer GET /users/200000000000000008 200 {"id":"200000000000000008","username":"other","discriminator":"0","avatar":""}
+answer POST api-m.sandbox.paypal.com/v1/oauth2/token 200 {"access_token":"A1","expires_in":3600}
+answer POST api-m.sandbox.paypal.com/v2/invoicing/invoices 201 {"rel":"self","href":"https://api-m.sandbox.paypal.com/v2/invoicing/invoices/INV2-AAAA/","method":"GET"}
+answer POST api-m.sandbox.paypal.com/v2/invoicing/invoices/INV2-AAAA/send 200 {"links":[{"rel":"self","href":"x"},{"rel":"payer-view","href":"https://www.sandbox.paypal.com/invoice/p/#AAAA"}]}
+answer POST api.stripe.com/v1/checkout/sessions 200 {"id":"cs_test_1","url":"https://checkout.stripe.com/c/pay/cs_test_1"}
+answer POST api.commerce.coinbase.com/charges 201 {"data":{"id":"charge-1","hosted_url":"https://commerce.coinbase.com/charges/ONE"}}
+slash invoice.list
+typing invoice.create {"client":{"user":"200000000000000007"},"currency":{"typing":""}}
+typing invoice.create {"client":{"user":"200000000000000007"},"currency":{"typing":" us"}}
+typing invoice.create {"currency":{"typing":"dollar"}}
+typing invoice.create {"currency":{"typing":"córd"}}
+typing invoice.create {"currency":{"typing":"zzz"}}
+typing invoice.create {"note":{"typing":"hello"}}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":19.99,"description":"Logo & <banner> é +10%","note":"Due in 7 days","currency":"eur"}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":50.0,"description":"rounding"}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":0.1,"description":"rounding"}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":1.005,"description":"rounding"}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":2.675,"description":"rounding"}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":1.115,"description":"rounding"}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":0.29,"description":"rounding"}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":4.35,"description":"rounding"}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":1234567.89,"description":"rounding"}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":33.333333,"description":"rounding"}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":8.165,"description":"rounding"}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":10.075,"description":"rounding"}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":0.005,"description":"rounding"}
+button invoice_lang:1:fr
+button invoice_lang:1:en
+button invoice_lang:1:de
+button invoice_lang:99:fr
+button invoice_lang:1
+button invoice_crypto:1
+button invoice_crypto:99
+# PayPal: other shapes of the same answers
+answer POST api-m.sandbox.paypal.com/v2/invoicing/invoices 200 {"id":"INV2-BBBB","links":[]}
+answer POST api-m.sandbox.paypal.com/v2/invoicing/invoices/INV2-BBBB/send 202 {"rel":"payer-view","href":"https://www.sandbox.paypal.com/invoice/p/#BBBB"}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":10.0,"description":"full object"}
+answer POST api-m.sandbox.paypal.com/v2/invoicing/invoices 201 {"links":[{"rel":"self","href":"https://x/v2/invoicing/invoices/INV2-CCCC"}]}
+answer POST api-m.sandbox.paypal.com/v2/invoicing/invoices/INV2-CCCC/send 200 {}
+answer GET api-m.sandbox.paypal.com/v2/invoicing/invoices/INV2-CCCC 200 {"status":"SENT","links":[{"rel":"payer-view","href":"https://www.sandbox.paypal.com/invoice/p/#CCCC"}]}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":10.0,"description":"link from the invoice"}
+answer GET api-m.sandbox.paypal.com/v2/invoicing/invoices/INV2-CCCC 500 {}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":10.0,"description":"made up link"}
+# Failures of each gateway
+once POST api-m.sandbox.paypal.com/v2/invoicing/invoices 422 {"name":"DUPLICATE_INVOICE_NUMBER"}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":10.0,"description":"paypal refuses"}
+once POST api-m.sandbox.paypal.com/v2/invoicing/invoices 201 {"rel":"self"}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":10.0,"description":"paypal without id"}
+once POST api-m.sandbox.paypal.com/v2/invoicing/invoices 201 <html>
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":10.0,"description":"paypal not json"}
+once POST api-m.sandbox.paypal.com/v2/invoicing/invoices 201 
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":10.0,"description":"paypal empty"}
+answer POST api-m.sandbox.paypal.com/v1/oauth2/token 200 {"access_token":"A1","expires_in":3600}
+answer POST api-m.sandbox.paypal.com/v2/invoicing/invoices 201 {"rel":"self","href":"https://api-m.sandbox.paypal.com/v2/invoicing/invoices/INV2-AAAA/","method":"GET"}
+answer POST api-m.sandbox.paypal.com/v2/invoicing/invoices/INV2-AAAA/send 200 {"links":[{"rel":"self","href":"x"},{"rel":"payer-view","href":"https://www.sandbox.paypal.com/invoice/p/#AAAA"}]}
+once POST api-m.sandbox.paypal.com/v2/invoicing/invoices/INV2-AAAA/send 400 {"name":"INVALID"}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":10.0,"description":"paypal send refused"}
+once POST api.stripe.com/v1/checkout/sessions 402 {"error":{"message":"Your card was declined."}}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":10.0,"description":"stripe refuses"}
+once POST api.stripe.com/v1/checkout/sessions 500 oops
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":10.0,"description":"stripe broken"}
+once POST api.stripe.com/v1/checkout/sessions 200 oops
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":10.0,"description":"stripe not json"}
+answer POST api.stripe.com/v1/checkout/sessions 401 {"error":{"message":"Invalid API Key provided"}}
+once POST api.commerce.coinbase.com/charges 400 {"error":{"type":"invalid_request"}}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":10.0,"description":"two fail"}
+answer POST api-m.sandbox.paypal.com/v2/invoicing/invoices 500 {}
+answer POST api.commerce.coinbase.com/charges 500 {}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":10.0,"description":"all fail","note":"n"}
+answer POST api-m.sandbox.paypal.com/v1/oauth2/token 200 {"access_token":"A1","expires_in":3600}
+answer POST api-m.sandbox.paypal.com/v2/invoicing/invoices 201 {"rel":"self","href":"https://api-m.sandbox.paypal.com/v2/invoicing/invoices/INV2-AAAA/","method":"GET"}
+answer POST api-m.sandbox.paypal.com/v2/invoicing/invoices/INV2-AAAA/send 200 {"links":[{"rel":"self","href":"x"},{"rel":"payer-view","href":"https://www.sandbox.paypal.com/invoice/p/#AAAA"}]}
+answer POST api.stripe.com/v1/checkout/sessions 200 {"id":"cs_test_1","url":"https://checkout.stripe.com/c/pay/cs_test_1"}
+answer POST api.commerce.coinbase.com/charges 201 {"data":{"id":"charge-1","hosted_url":"https://commerce.coinbase.com/charges/ONE"}}
+# Discord refuses the message
+once POST /channels/400000000000000001/messages 403 {"message":"Missing Access","code":50001}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":10.0,"description":"not posted"}
+# The commission form
+button commission_invoice_btn:400000000000000005
+button commission_invoice_btn:400000000000000099
+modal commission_invoice_modal:400000000000000099 {"amount":"5"}
+modal commission_invoice_modal:400000000000000005 {"amount":"free","currency":"","description":"x","note":""}
+modal commission_invoice_modal:400000000000000005 {"amount":"-5","currency":"","description":"x","note":""}
+modal commission_invoice_modal:400000000000000005 {"amount":"0","currency":"","description":"x","note":""}
+modal commission_invoice_modal:400000000000000005 {"amount":"1,234.50","currency":"","description":"x","note":""}
+modal commission_invoice_modal:400000000000000005 {"amount":" 49,99 ","currency":" gbp ","description":" Full logo ","note":" soon "}
+modal commission_invoice_modal:400000000000000005 {"amount":"1e2","currency":"","description":"  ","note":""}
+once POST /channels/400000000000000005/messages 404 {"message":"Unknown Channel","code":10003}
+modal commission_invoice_modal:400000000000000005 {"amount":"7","currency":"","description":"x","note":""}
+button invoice_lang:29:fr
+# Cancelling
+slash invoice.cancel {"client":{"user":"200000000000000007"},"number":999}
+slash invoice.cancel {"client":{"user":"200000000000000008"},"number":1}
+answer POST api-m.sandbox.paypal.com/v2/invoicing/invoices/INV2-AAAA/cancel 204 
+answer POST api.stripe.com/v1/checkout/sessions/cs_test_1/expire 200 {"id":"cs_test_1","status":"expired"}
+slash invoice.cancel {"client":{"user":"200000000000000007"},"number":1}
+slash invoice.cancel {"client":{"user":"200000000000000007"},"number":1}
+once POST api-m.sandbox.paypal.com/v2/invoicing/invoices/INV2-AAAA/cancel 422 {"name":"CANNOT_CANCEL"}
+once POST api.stripe.com/v1/checkout/sessions/cs_test_1/expire 400 {"error":{"message":"Already complete"}}
+slash invoice.cancel {"client":{"user":"200000000000000007"},"number":2}

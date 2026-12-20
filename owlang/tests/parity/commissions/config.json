@@ -1,0 +1,8 @@
+{
+  "discord": {"token": "test-token", "guild_id": "300000000000000001"},
+  "commissions": {
+    "enabled": true, "log_channel": "nope",
+    "services": [{"id": "plugin", "name": "Plugin Development", "emoji": ":Plug:", "description": "Custom plugins", "starting_price": "Starting at $20"}]
+  },
+  "database": {"driver": "sqlite"}
+}

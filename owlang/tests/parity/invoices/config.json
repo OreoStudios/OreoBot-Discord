@@ -1,0 +1,41 @@
+{
+  "discord": {
+    "token": "test-token",
+    "guild_id": "300000000000000001"
+  },
+  "database": {
+    "driver": "sqlite"
+  },
+  "commissions": {
+    "enabled": true,
+    "paypal_email": "pay@example.com",
+    "paypal_me_user": "shopme",
+    "legal_entity": "  ACME SARL\nSIREN 123 \n"
+  },
+  "payment": {
+    "paypal": {
+      "enabled": true,
+      "use_sandbox": true,
+      "client_id": "test-client",
+      "client_secret": "test-secret",
+      "merchant_name": "Shop <& Co>",
+      "merchant_email": "shop@example.com",
+      "enable_partial_payments": true,
+      "minimum_due_percentage": 33.5,
+      "handling_fee": 0.029,
+      "currency": "EUR"
+    },
+    "stripe": {
+      "enabled": true,
+      "secret_key": "sk_test_parity",
+      "handling_fee": 0.029,
+      "currency": "usd",
+      "button_label": "Card"
+    },
+    "coinbase": {
+      "enabled": true,
+      "api_key": "test-commerce-key",
+      "handling_fee": 0.029
+    }
+  }
+}

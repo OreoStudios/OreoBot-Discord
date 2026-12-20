@@ -1,0 +1,72 @@
+{
+  "guild_id": "300000000000000001",
+  "ticket_runtime": {
+    "panel_message_id": "",
+    "ticket_counter": 0,
+    "open_tickets": {}
+  },
+  "commissions_runtime": {
+    "enabled": true,
+    "commission_counter": 0,
+    "invoice_counter": 43,
+    "services": [],
+    "open_commissions": {
+      "400000000000000005": {
+        "channel_id": "400000000000000005",
+        "user_id": "200000000000000007",
+        "service_id": "logo",
+        "service_name": "Logo Design",
+        "details": "A very détaillé brief with many wörds so that the description has to be cut — in the middle of it all, éééééé",
+        "budget": "50",
+        "timeline": "1 week",
+        "notes": "",
+        "number": 3,
+        "created_at": "2024-01-01T00:00:00Z"
+      }
+    },
+    "invoices": [
+      {
+        "number": 42,
+        "channel_id": "400000000000000001",
+        "message_id": "900000000000000002",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 12.345,
+        "currency": "USD",
+        "description": "paypal me",
+        "note": "",
+        "created_at": "2026-12-20T10:04:54Z",
+        "paid": false,
+        "voided": true
+      },
+      {
+        "number": 43,
+        "channel_id": "400000000000000005",
+        "message_id": "900000000000000009",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 15,
+        "currency": "USD",
+        "description": "desc",
+        "service_name": "Logo Design",
+        "note": "note",
+        "created_at": "2026-12-20T10:04:55Z",
+        "paid": false
+      }
+    ]
+  },
+  "warnings": {},
+  "autorole": {
+    "enabled": false,
+    "role_id": ""
+  },
+  "role_menus": [],
+  "giveaways": [],
+  "invite_counts": {},
+  "no_ping": {
+    "bypass_users": {}
+  },
+  "link_filter": {}
+}

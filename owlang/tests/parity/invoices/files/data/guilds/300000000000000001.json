@@ -1,0 +1,24 @@
+{
+  "guild_id": "300000000000000001",
+  "commissions_runtime": {
+    "enabled": true,
+    "commission_counter": 3,
+    "invoice_counter": 0,
+    "open_commissions": {
+      "400000000000000005": {
+        "channel_id": "400000000000000005",
+        "user_id": "200000000000000007",
+        "service_id": "logo",
+        "service_name": "Logo Design",
+        "details": "A very détaillé brief with many wörds so that the description has to be cut — in the middle of it all, éééééé",
+        "budget": "50",
+        "timeline": "1 week",
+        "notes": "",
+        "number": 3,
+        "created_at": "2024-01-01T00:00:00Z"
+      }
+    },
+    "services": [],
+    "invoices": []
+  }
+}

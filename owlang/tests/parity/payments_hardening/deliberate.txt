@@ -1,0 +1,66 @@
+DIFFERENT at: start
+  first : 
+  second: POST /channels/400000000000000001/messages {"content":"<@200000000000000007> Your payment has been confirmed! Thank you! 🎉","embeds":[{"color":5763719,"fields":[{"inline":true,"name":"Invoice","value":"`INV-0005`"},{"inline":true,"name":"Client","value":"<@200000000000000007>"},{"inline":true,"name":"Amount","value":"**50.00 USD**"},{"inline":true,"name":"Gateway","value":"Stripe"}],"footer":{"text":"Payment confirmed via Stripe"},"timestamp":"<time>","title":"✅ Payment Received!"}]}
+DIFFERENT at: request POST http://127.0.0.1:8471/ipn/paypal {"body":"{\"event_type\":\"INVOICING.INVOICE.PAID\",\"resource\":{}}"}
+  first : POST /channels/400000000000000001/messages {"content":"<@200000000000000007> Your payment has been confirmed! Thank you! 🎉","embeds":[{"color":5763719,"fields":[{"inline":true,"name":"Invoice","value":"`INV-0002`"},{"inline":true,"name":"Client","value":"<@200000000000000007>"},{"inline":true,"name":"Amount","value":"**20.00 USD**"},{"inline":true,"name":"Gateway","value":"paypal"}],"footer":{"text":"Payment confirmed via paypal"},"timestamp":"<time>","title":"✅ Payment Received!"}]}
+  second: 
+DIFFERENT at: request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"\"}}}"}
+  first : POST /channels/400000000000000001/messages {"content":"<@200000000000000007> Your payment has been confirmed! Thank you! 🎉","embeds":[{"color":5763719,"fields":[{"inline":true,"name":"Invoice","value":"`INV-0001`"},{"inline":true,"name":"Client","value":"<@200000000000000007>"},{"inline":true,"name":"Amount","value":"**10.00 USD**"},{"inline":true,"name":"Gateway","value":"Stripe Cards"}],"footer":{"text":"Payment confirmed via Stripe Cards"},"timestamp":"<time>","title":"✅ Payment Received!"}]}
+  second: 
+DIFFERENT at: request POST http://127.0.0.1:8471/ipn/paypal {"body":"{\"event_type\":\"INVOICING.INVOICE.PAID\",\"resource\":{\"id\":\"INV2-FORGED\"}}"}
+  first : 
+  second: GET api-m.sandbox.paypal.com/v2/invoicing/invoices/INV2-FORGED  as=Bearer A1 {"content-type":"application/json"}
+DIFFERENT at: request POST http://127.0.0.1:8471/ipn/paypal {"body":"{\"event_type\":\"INVOICING.INVOICE.PAID\",\"resource\":{\"id\":\"INV2-FORGED\"}}"}
+  first : 
+  second: POST api-m.sandbox.paypal.com/v1/oauth2/token grant_type=client_credentials as=Basic dGVzdC1jbGllbnQ6dGVzdC1zZWNyZXQ= {"content-type":"application/x-www-form-urlencoded"}
+DIFFERENT at: request POST http://127.0.0.1:8471/ipn/paypal {"body":"{\"event_type\":\"INVOICING.INVOICE.PAID\",\"resource\":{\"id\":\"INV2-FORGED\"}}"}
+  first : reply 200 
+  second: 
+DIFFERENT at: request POST http://127.0.0.1:8471/ipn/paypal {"body":"{\"event_type\":\"INVOICING.INVOICE.PAID\",\"resource\":{\"id\":\"INV2-FORGED\"}}"}
+  first : 
+  second: reply 503 payment not confirmed
+
+DIFFERENT at: request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_open\"}}}"}
+  first : 
+  second: GET api.stripe.com/v1/checkout/sessions/cs_open  as=Basic c2tfdGVzdF9wYXJpdHk6 {}
+DIFFERENT at: request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_open\"}}}"}
+  first : reply 200 
+  second: 
+DIFFERENT at: request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_open\"}}}"}
+  first : 
+  second: reply 503 payment not confirmed
+
+DIFFERENT at: request POST http://127.0.0.1:8471/webhook/coinbase {"body":"{\"event\":{\"type\":\"charge:confirmed\",\"data\":{\"id\":\"ch_new\"}}}"}
+  first : 
+  second: GET api.commerce.coinbase.com/charges/ch_new  as= {"content-type":"application/json","x-cc-api-key":"test-commerce-key","x-cc-version":"2018-03-22"}
+DIFFERENT at: request POST http://127.0.0.1:8471/webhook/coinbase {"body":"{\"event\":{\"type\":\"charge:confirmed\",\"data\":{\"id\":\"ch_new\"}}}"}
+  first : POST /channels/400000000000000001/messages {"content":"<@200000000000000007> Your payment has been confirmed! Thank you! 🎉","embeds":[{"color":5763719,"fields":[{"inline":true,"name":"Invoice","value":"`INV-0003`"},{"inline":true,"name":"Client","value":"<@200000000000000007>"},{"inline":true,"name":"Amount","value":"**30.00 USD**"},{"inline":true,"name":"Gateway","value":"coinbase"}],"footer":{"text":"Payment confirmed via coinbase"},"timestamp":"<time>","title":"✅ Payment Received!"}]}
+  second: 
+DIFFERENT at: request POST http://127.0.0.1:8471/webhook/coinbase {"body":"{\"event\":{\"type\":\"charge:confirmed\",\"data\":{\"id\":\"ch_new\"}}}"}
+  first : reply 200 
+  second: 
+DIFFERENT at: request POST http://127.0.0.1:8471/webhook/coinbase {"body":"{\"event\":{\"type\":\"charge:confirmed\",\"data\":{\"id\":\"ch_new\"}}}"}
+  first : 
+  second: reply 503 payment not confirmed
+
+DIFFERENT at: request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_paid\"}}}","times":5}
+  first : 
+  second: GET api.stripe.com/v1/checkout/sessions/cs_paid  as=Basic c2tfdGVzdF9wYXJpdHk6 {}
+DIFFERENT at: request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_paid\"}}}","times":5}
+  first : 
+  second: GET api.stripe.com/v1/checkout/sessions/cs_paid  as=Basic c2tfdGVzdF9wYXJpdHk6 {}
+DIFFERENT at: request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_paid\"}}}","times":5}
+  first : 
+  second: GET api.stripe.com/v1/checkout/sessions/cs_paid  as=Basic c2tfdGVzdF9wYXJpdHk6 {}
+DIFFERENT at: request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_paid\"}}}","times":5}
+  first : 
+  second: GET api.stripe.com/v1/checkout/sessions/cs_paid  as=Basic c2tfdGVzdF9wYXJpdHk6 {}
+DIFFERENT at: request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_paid\"}}}","times":5}
+  first : 
+  second: GET api.stripe.com/v1/checkout/sessions/cs_paid  as=Basic c2tfdGVzdF9wYXJpdHk6 {}
+DIFFERENT at: slash invoice.list
+  first : POST /interactions/500000000000000001/token1/callback {"data":{"content":"**Invoices** (6 total):\n\n`INV-0001` — <@200000000000000007> — **10.00 USD** — ✅ paid\n`INV-0002` — <@200000000000000007> — **20.00 USD** — ✅ paid\n`INV-0003` — <@200000000000000007> — **30.00 USD** — ✅ paid\n`INV-0004` — <@200000000000000007> — **40.00 USD** — ✅ paid\n`INV-0005` — <@200000000000000007> — **50.00 USD** — ✅ paid\n`INV-0006` — <@200000000000000007> — **60.00 USD** — ✅ paid\n","flags":64},"type":4}
+  second: POST /interactions/500000000000000001/token1/callback {"data":{"content":"**Invoices** (6 total):\n\n`INV-0001` — <@200000000000000007> — **10.00 USD** — unpaid\n`INV-0002` — <@200000000000000007> — **20.00 USD** — unpaid\n`INV-0003` — <@200000000000000007> — **30.00 USD** — unpaid\n`INV-0004` — <@200000000000000007> — **40.00 USD** — ✅ paid\n`INV-0005` — <@200000000000000007> — **50.00 USD** — ✅ paid\n`INV-0006` — <@200000000000000007> — **60.00 USD** — ✅ paid\n","flags":64},"type":4}
+DIFFERENT at: 300000000000000001.json
+  first : l_id":"400000000000000001","client_id":"200000000000000007","created_at":"<time>","created_by":"200000000000000001","currency":"USD","description":"Work","guild_id":"300000000000000001","number":1,"paid":true,"paypal_invoice_id":"INV2-FORGED"},{"amount":20,"channel_id":"400000000000000001","client_id":"200000000000000007","created_at":"<time>","created_by":"200000000000000001","currency":"USD","description":"Work","guild_id":"300000000000000001","number":2,"paid":true,"stripe_session_id":"cs_open"},{"amount":30,"channel_id":"400000000000000001","client_id":"200000000000000007","coinbase_charge_id":"ch_new","created_at":"<time>","created_by":"200000000000000001","currency":"USD","description"
+  second: l_id":"400000000000000001","client_id":"200000000000000007","created_at":"<time>","created_by":"200000000000000001","currency":"USD","description":"Work","guild_id":"300000000000000001","number":1,"paypal_invoice_id":"INV2-FORGED"},{"amount":20,"channel_id":"400000000000000001","client_id":"200000000000000007","created_at":"<time>","created_by":"200000000000000001","currency":"USD","description":"Work","guild_id":"300000000000000001","number":2,"stripe_session_id":"cs_open"},{"amount":30,"channel_id":"400000000000000001","client_id":"200000000000000007","coinbase_charge_id":"ch_new","created_at":"<time>","created_by":"200000000000000001","currency":"USD","description":"Work","guild_id":"3000

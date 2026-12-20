@@ -1,0 +1,8 @@
+# The payment line below the panel (payment_footer in the invoice module).
+slash commission.panel
+button commission_panel_lang:fr
+button commission_order
+slash commission.setup {"channel":{"channel":"400000000000000010"},"paypal-email":"me@example.com"}
+slash commission.panel
+button commission_order
+slash commission.config

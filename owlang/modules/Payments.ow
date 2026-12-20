@@ -1,0 +1,470 @@
+import "PayPal.ow"
+import "Stripe.ow"
+import "Coinbase.ow"
+
+# Payment gateways: links for an invoice, and learning that one was paid by
+# polling or by webhook. Every way ends in payment_settle, which lets exactly
+# one of them through.
+
+# Set once the gateways are up.
+global payments_ready int: 0
+
+fn paypal_active() -> int:
+  return: cfg_flag("payment.paypal.enabled") and cfg_text("payment.paypal.client_id") != "" and cfg_text("payment.paypal.client_secret") != ""
+
+fn stripe_active() -> int:
+  return: cfg_flag("payment.stripe.enabled") and cfg_text("payment.stripe.secret_key") != ""
+
+fn cdp_configured() -> int:
+  return: cfg_text("payment.coinbase.cdp_key_name") != "" and cfg_text("payment.coinbase.cdp_private_key") != ""
+
+fn coinbase_active() -> int:
+  return: cfg_flag("payment.coinbase.enabled") and cfg_text("payment.coinbase.api_key") != "" and not cdp_configured()
+
+# kind: "polling" or "webhook"
+fn payment_notified_by(gateway string, kind string) -> int:
+  return: cfg_text("payment." + gateway + ".payment_notifications.type") == kind
+
+fn payments_online() -> int:
+  call: paypal_start()
+  if: paypal_active()
+    set sandbox: ""
+    if: cfg_flag("payment.paypal.use_sandbox")
+      set sandbox: " (sandbox)"
+    call: log_line("INFO", "paypal gateway enabled sandbox=" + sandbox + " merchant=" + cfg_text("payment.paypal.merchant_email"))
+  if: stripe_active()
+    call: log_line("INFO", "stripe gateway enabled")
+  if: cfg_flag("payment.coinbase.enabled") and cdp_configured()
+    set problem: cdp_start()
+    if: problem != ""
+      call: log_line("WARN", "coinbase cdp init failed: " + problem)
+    else:
+      call: log_line("INFO", "coinbase cdp (address flow) enabled assets=" + json_size(cfg("payment.coinbase.assets")))
+  if: coinbase_active()
+    call: log_line("INFO", "coinbase commerce gateway enabled")
+  set payments_ready: 1
+  # Listed before anything can settle, so no announcement is made twice.
+  call: ow_rt_spawn(native_callback("payments_finish_announcing"), json_write(payments_unannounced(), 0))
+  if: payments_need_polling()
+    call: ow_rt_spawn(native_callback("payments_poll"), "")
+  if: cfg_flag("payment.webhook.enabled") and cfg_int("payment.webhook.port") > 0
+    call: ow_rt_spawn(native_callback("payments_serve"), "")
+  return: 0
+
+# Nothing to wait for: an announcement cut short is finished at the next start.
+fn payments_offline() -> int:
+  set payments_ready: 0
+  return: 0
+
+# ---- creating ----
+
+# Asks every gateway for a payment link and stores ids and links in the invoice.
+# Returns {buttons: [{label, url, emoji}], errors: [text]}.
+fn payment_links(invoice ptr) -> ptr:
+  set out: json_object()
+  call: json_set(out, "buttons", json_array())
+  call: json_set(out, "errors", json_array())
+  if: paypal_active()
+    call: payment_add_link(out, invoice, paypal_create(invoice), "PayPal", "paypal", "paypal_invoice_id", "paypal_payer_url", "💳")
+  if: stripe_active()
+    call: payment_add_link(out, invoice, stripe_create(invoice), "Stripe", "stripe", "stripe_session_id", "stripe_payment_url", "💳")
+  if: coinbase_active()
+    call: payment_add_link(out, invoice, coinbase_create(invoice), "Coinbase", "coinbase", "coinbase_charge_id", "coinbase_hosted_url", "₿")
+  return: out
+
+fn payment_add_link(out ptr, invoice ptr, made ptr, title string, gateway string, id_key string, url_key string, emoji string) -> int:
+  if: gateway_problem(made) != ""
+    call: log_line("WARN", gateway + " could not create a payment link: " + gateway_problem(made))
+    return: json_push_text(json_get(out, "errors"), title + ": " + gateway_problem(made))
+  call: payment_keep(invoice, id_key, json_string(made, "id"))
+  call: payment_keep(invoice, url_key, json_string(made, "url"))
+  set button: json_object()
+  call: json_set_text(button, "label", first_text(cfg_text("payment." + gateway + ".button_label"), "Pay with " + title))
+  call: json_set_text(button, "url", json_string(made, "url"))
+  call: json_set_text(button, "emoji", emoji)
+  return: json_push(json_get(out, "buttons"), button)
+
+# Stores a text, or nothing when it is empty.
+fn payment_keep(owner ptr, key string, value string) -> int:
+  if: value == ""
+    return: 0
+  return: json_set_text(owner, key, value)
+
+# One fresh address and amount per configured asset, stored in the invoice.
+# Returns the errors as a list of texts.
+fn payment_crypto(invoice ptr) -> ptr:
+  set errors: json_array()
+  if: not cdp_ready()
+    return: errors
+  set made: json_array()
+  set assets: cfg("payment.coinbase.assets")
+  set i: 0
+  while: i < json_size(assets)
+    set asset: text_upper(text_trim(json_string(json_item(assets, i), "asset"), ""))
+    if: asset != ""
+      set one: payment_crypto_one(invoice, asset, json_string(json_item(assets, i), "network"))
+      if: gateway_problem(one) != ""
+        call: json_push_text(errors, "Coinbase " + asset + ": " + gateway_problem(one))
+      else:
+        call: json_push(made, one)
+    set i: i + 1
+  if: json_size(made) > 0
+    call: json_set(invoice, "coinbase_crypto_payments", made)
+  return: errors
+
+fn payment_crypto_one(invoice ptr, asset string, network string) -> ptr:
+  set price: cdp_spot_price(asset, gateway_currency(invoice, "coinbase"))
+  if: gateway_problem(price) != ""
+    return: price
+  set account: cdp_account(asset)
+  if: gateway_problem(account) != ""
+    return: account
+  set address: cdp_address(json_string(account, "id"), invoice_tag(json_number(invoice, "number")), network)
+  if: gateway_problem(address) != ""
+    return: address
+  set amount: gateway_total(invoice, cfg_float("payment.coinbase.handling_fee")) / json_decimal(price, "price")
+  set out: json_object()
+  call: json_set_text(out, "asset", asset)
+  call: payment_keep(out, "network", network)
+  call: json_set_text(out, "address", json_string(address, "address"))
+  call: json_set_text(out, "address_id", json_string(address, "id"))
+  call: json_set_text(out, "account_id", json_string(account, "id"))
+  call: json_set_text(out, "amount", crypto_amount(asset, amount))
+  return: out
+
+# Closes what can be closed at the gateways; crypto addresses are simply not
+# polled any more. Returns the errors as a list of texts.
+fn payment_cancel(invoice ptr) -> ptr:
+  set errors: json_array()
+  if: paypal_active() and json_string(invoice, "paypal_invoice_id") != ""
+    set problem: paypal_cancel(json_string(invoice, "paypal_invoice_id"))
+    if: problem != ""
+      call: json_push_text(errors, "PayPal: " + problem)
+  if: stripe_active() and json_string(invoice, "stripe_session_id") != ""
+    set problem: stripe_expire(json_string(invoice, "stripe_session_id"))
+    if: problem != ""
+      call: json_push_text(errors, "Stripe: " + problem)
+  return: errors
+
+# ---- settling ----
+
+fn payment_invoices(guild string) -> ptr:
+  return: json_get(commission_state(guild), "invoices")
+
+# The stored invoice with this number, native_null() when there is none.
+fn payment_invoice(guild string, number int) -> ptr:
+  set invoices: payment_invoices(guild)
+  set i: 0
+  while: i < json_size(invoices)
+    if: json_number(json_item(invoices, i), "number") == number
+      return: json_item(invoices, i)
+    set i: i + 1
+  return: native_null()
+
+# Marks an invoice paid and saves it. Nothing here waits, so when a webhook and
+# the poller arrive together only the first gets a 1.
+# Returns 1 settled now, 0 already paid or gone, -1 could not be saved.
+fn payment_settle(guild string, number int, gateway string) -> int:
+  set invoice: payment_invoice(guild, number)
+  if: invoice == native_null() or json_flag(invoice, "paid")
+    return: 0
+  call: json_set_bool(invoice, "paid", 1)
+  # Removed once the channel was told: see payments_finish_announcing.
+  call: json_set_text(invoice, "announce_via", gateway)
+  if: guild_save(guild) != ""
+    # Not on disk means not settled: the gateway or the next poll tries again.
+    call: json_set_bool(invoice, "paid", 0)
+    call: json_remove(invoice, "announce_via")
+    return: -1
+  return: 1
+
+fn payment_announce(guild string, number int) -> int:
+  set invoice: payment_invoice(guild, number)
+  set gateway: json_string(invoice, "announce_via")
+  if: json_string(invoice, "channel_id") != ""
+    set client: mention(json_string(invoice, "client_id"))
+    set embed: discord_embed("✅ Payment Received!", "", 5763719)
+    call: discord_embed_field(embed, "Invoice", "`" + invoice_tag(number) + "`", 1)
+    call: discord_embed_field(embed, "Client", client, 1)
+    call: discord_embed_field(embed, "Amount", "**" + text_fixed(json_decimal(invoice, "amount"), 2) + " " + json_string(invoice, "currency") + "**", 1)
+    call: discord_embed_field(embed, "Gateway", gateway, 1)
+    call: discord_embed_footer(embed, "Payment confirmed via " + gateway)
+    call: json_set_text(embed, "timestamp", now_local())
+    set message: discord_message(client + " Your payment has been confirmed! Thank you! 🎉")
+    call: discord_add_embed(message, embed)
+    set sent: discord_send_message(json_string(invoice, "channel_id"), message)
+    if: not discord_ok(sent)
+      call: log_line("WARN", "failed to notify payment channel channel=" + json_string(invoice, "channel_id") + " error=" + discord_error(sent))
+  call: json_remove(payment_invoice(guild, number), "announce_via")
+  call: guild_save(guild)
+  return: 0
+
+# Settled invoices whose channel was not told yet, as [{guild, number}].
+fn payments_unannounced() -> ptr:
+  set out: json_array()
+  set guilds: json_keys(guild_states)
+  set g: 0
+  while: g < json_size(guilds)
+    set invoices: payment_invoices(json_as_text(json_item(guilds, g)))
+    set i: 0
+    while: i < json_size(invoices)
+      if: json_string(json_item(invoices, i), "announce_via") != ""
+        set one: json_object()
+        call: json_set(one, "guild", json_item(guilds, g))
+        call: json_set(one, "number", json_get(json_item(invoices, i), "number"))
+        call: json_push(out, one)
+      set i: i + 1
+    set g: g + 1
+  return: out
+
+# The bot stopped between settling an invoice and telling the channel: tell it
+# now, unless the message did get out.
+fn payments_finish_announcing(unused int) -> int:
+  set waiting: json_parse(task_payload())
+  set i: 0
+  while: i < json_size(waiting)
+    set guild: json_string(json_item(waiting, i), "guild")
+    set number: json_number(json_item(waiting, i), "number")
+    if: payment_was_announced(payment_invoice(guild, number))
+      call: json_remove(payment_invoice(guild, number), "announce_via")
+      call: guild_save(guild)
+    else:
+      call: payment_announce(guild, number)
+    set i: i + 1
+  return: 0
+
+fn payment_was_announced(invoice ptr) -> int:
+  set messages: discord_messages(json_string(invoice, "channel_id"), 100, "")
+  set tag: "`" + invoice_tag(json_number(invoice, "number")) + "`"
+  set i: 0
+  while: i < json_size(messages)
+    set message: json_item(messages, i)
+    set embed: json_item(json_get(message, "embeds"), 0)
+    if: json_string(json_get(message, "author"), "id") == discord_user_id() and json_string(embed, "title") == "✅ Payment Received!" and json_string(json_item(json_get(embed, "fields"), 0), "value") == tag
+      return: 1
+    set i: i + 1
+  return: 0
+
+# ---- polling ----
+
+fn payments_need_polling() -> int:
+  if: cfg_flag("payment.paypal.enabled") and cfg_text("payment.paypal.client_id") != "" and payment_notified_by("paypal", "polling")
+    return: 1
+  if: stripe_active() and payment_notified_by("stripe", "polling")
+    return: 1
+  if: cfg_flag("payment.coinbase.enabled") and cfg_text("payment.coinbase.api_key") != "" and payment_notified_by("coinbase", "polling")
+    return: 1
+  # Nobody tells the bot about a transfer to a receive address.
+  return: cdp_ready()
+
+fn payments_poll(unused int) -> int:
+  call: log_line("INFO", "payment polling started, interval 60s")
+  set due: time_now() + 60.0
+  while: not runtime_stopping()
+    if: time_now() < due
+      call: task_sleep(250.0)
+    else:
+      set due: due + 60.0
+      # A round that took longer than a minute does not cause a burst.
+      if: due < time_now()
+        set due: time_now()
+      set mark: pool_mark()
+      call: payments_poll_once()
+      call: pool_release(mark)
+  return: 0
+
+fn payments_poll_once() -> int:
+  set guilds: json_keys(guild_states)
+  set g: 0
+  while: g < json_size(guilds) and not runtime_stopping()
+    set guild: json_as_text(json_item(guilds, g))
+    # A copy: invoices may be added or cancelled while the gateways answer.
+    set invoices: json_copy(payment_invoices(guild))
+    set i: 0
+    while: i < json_size(invoices) and not runtime_stopping()
+      set invoice: json_item(invoices, i)
+      if: not json_flag(invoice, "paid") and not json_flag(invoice, "voided")
+        set gateway: payment_check(invoice)
+        if: gateway != ""
+          if: payment_settle(guild, json_number(invoice, "number"), gateway) == 1
+            call: payment_announce(guild, json_number(invoice, "number"))
+      set i: i + 1
+    set g: g + 1
+  return: 0
+
+fn payment_gateway_name(gateway string, missing string) -> string:
+  return: first_text(cfg_text("payment." + gateway + ".name"), missing)
+
+# Name of the gateway that received the money, "" while unpaid.
+fn payment_check(invoice ptr) -> string:
+  if: paypal_active() and payment_notified_by("paypal", "polling") and json_string(invoice, "paypal_invoice_id") != ""
+    if: payment_confirmed("paypal", json_string(invoice, "paypal_invoice_id"))
+      return: payment_gateway_name("paypal", "PayPal")
+  if: stripe_active() and payment_notified_by("stripe", "polling") and json_string(invoice, "stripe_session_id") != ""
+    if: payment_confirmed("stripe", json_string(invoice, "stripe_session_id"))
+      return: payment_gateway_name("stripe", "Stripe")
+  if: coinbase_active() and payment_notified_by("coinbase", "polling") and json_string(invoice, "coinbase_charge_id") != ""
+    if: payment_confirmed("coinbase", json_string(invoice, "coinbase_charge_id"))
+      return: payment_gateway_name("coinbase", "Coinbase Commerce")
+  if: cdp_ready()
+    return: payment_check_crypto(invoice)
+  return: ""
+
+# Asks a gateway whether this payment is complete.
+fn payment_confirmed(gateway string, id string) -> int:
+  set got: native_null()
+  set done: ""
+  switch: gateway
+    case "paypal":
+      set got: paypal_status(id)
+      set done: "^(PAID|MARKED_AS_PAID)$"
+    case "stripe":
+      set got: stripe_status(id)
+      set done: "^paid$"
+    default:
+      set got: coinbase_status(id)
+      set done: "^(COMPLETED|RESOLVED)$"
+  if: gateway_problem(got) != ""
+    call: log_line("WARN", gateway + " status check failed payment=" + id + " error=" + gateway_problem(got))
+    return: 0
+  return: regex_test(done, json_string(got, "status"))
+
+# One address that received the expected amount is enough; 0.5% may be missing
+# because wallets round and take fees.
+fn payment_check_crypto(invoice ptr) -> string:
+  set payments: json_get(invoice, "coinbase_crypto_payments")
+  set i: 0
+  while: i < json_size(payments)
+    set payment: json_item(payments, i)
+    set expected: text_to_float(json_string(payment, "amount"))
+    if: expected > 0.0
+      set got: cdp_received(json_string(payment, "account_id"), json_string(payment, "address_id"))
+      if: gateway_problem(got) != ""
+        call: log_line("WARN", "coinbase cdp address check failed invoice=" + json_number(invoice, "number") + " asset=" + json_string(payment, "asset") + " error=" + gateway_problem(got))
+      else:
+        if: json_decimal(got, "total") >= expected * 0.995
+          return: payment_gateway_name("coinbase", "Coinbase") + " (" + json_string(payment, "asset") + ")"
+    set i: i + 1
+  return: ""
+
+# ---- webhooks ----
+
+fn payments_serve(unused int) -> int:
+  set port: cfg_int("payment.webhook.port")
+  set public: cfg_text("payment.webhook.api_url")
+  if: paypal_active() and payment_notified_by("paypal", "webhook")
+    call: log_line("INFO", "paypal webhook registered url=" + public + "/ipn/paypal")
+  if: stripe_active() and payment_notified_by("stripe", "webhook")
+    call: log_line("INFO", "stripe webhook registered url=" + public + "/webhook/stripe")
+  if: coinbase_active() and payment_notified_by("coinbase", "webhook")
+    call: log_line("INFO", "coinbase webhook registered url=" + public + "/webhook/coinbase")
+  set server: http_listen("", port, 1048576)
+  if: server == native_null()
+    return: log_line("ERROR", "webhook server error: cannot listen on port " + port)
+  call: log_line("INFO", "webhook server listening port=" + port)
+  while: not runtime_stopping()
+    set mark: pool_mark()
+    set request: http_next(server, 500.0)
+    if: request != native_null()
+      call: ow_rt_spawn(native_callback("payments_webhook"), request_share(request))
+    call: pool_release(mark)
+  return: 0
+
+fn payments_webhook(unused int) -> int:
+  set request: request_adopt(task_payload())
+  set path: request_path(request)
+  if: path == "/ipn/paypal" and paypal_active() and payment_notified_by("paypal", "webhook")
+    return: payment_event(request, "paypal", "event_type", "INVOICING.INVOICE.PAID", "resource.id")
+  if: path == "/webhook/stripe" and stripe_active() and payment_notified_by("stripe", "webhook")
+    return: payment_event(request, "stripe", "type", "checkout.session.completed", "data.object.id")
+  if: path == "/webhook/coinbase" and coinbase_active() and payment_notified_by("coinbase", "webhook")
+    return: payment_event(request, "coinbase", "event.type", "charge:confirmed", "event.data.id")
+  return: request_reply_text(request, 404, "text/plain; charset=utf-8", "404 page not found\n")
+
+# 1 signed by the gateway, 0 not, -1 there is no secret to check with.
+fn payment_signed(request ptr, gateway string) -> int:
+  set secret: ""
+  if: gateway == "stripe"
+    set secret: cfg_text("payment.stripe.payment_notifications.webhook_signing_secret")
+    if: secret != ""
+      return: stripe_signed(request_body(request), request_header(request, "Stripe-Signature"), secret)
+  if: gateway == "coinbase"
+    set secret: cfg_text("payment.coinbase.payment_notifications.webhook_shared_secret")
+    if: secret != ""
+      return: coinbase_signed(request_body(request), request_header(request, "X-CC-Webhook-Signature"), secret)
+  return: -1
+
+# Text at a dotted path. "!" when something on the way has the wrong type.
+fn payment_event_text(event ptr, path string) -> string:
+  set parts: text_split(path, ".")
+  set value: event
+  set i: 0
+  while: i < json_size(parts)
+    if: value != native_null() and json_kind(value) != "null" and json_kind(value) != "object"
+      return: "!"
+    set value: json_get(value, json_as_text(json_item(parts, i)))
+    set i: i + 1
+  if: value == native_null() or json_kind(value) == "null"
+    return: ""
+  if: json_kind(value) != "string"
+    return: "!"
+  return: json_as_text(value)
+
+fn payment_event(request ptr, gateway string, kind_path string, paid_kind string, id_path string) -> int:
+  set plain: "text/plain; charset=utf-8"
+  set signed: payment_signed(request, gateway)
+  if: signed == 0
+    call: log_line("WARN", gateway + " webhook signature verification failed")
+    return: request_reply_text(request, 401, plain, "unauthorized\n")
+  set body: blob_as_text(request_body(request))
+  set event: json_parse(body)
+  set kind: payment_event_text(event, kind_path)
+  set id: payment_event_text(event, id_path)
+  if: gateway_json_problem(body) != "" or kind == "!" or id == "!"
+    return: request_reply_text(request, 400, plain, "bad request\n")
+  call: log_line("INFO", gateway + " webhook event type=" + kind)
+  if: kind != paid_kind
+    return: request_reply_text(request, 200, "", "")
+  set found: payment_find(gateway, id)
+  if: found == native_null()
+    call: log_line("WARN", "no matching invoice for payment gateway=" + gateway + " paymentId=" + id)
+    return: request_reply_text(request, 200, "", "")
+  # Without a signature anybody could have sent this, so ask the gateway itself.
+  if: signed == -1
+    if: not payment_confirmed(gateway, id)
+      call: log_line("WARN", gateway + " does not confirm the payment in an unsigned webhook paymentId=" + id)
+      return: request_reply_text(request, 503, plain, "payment not confirmed\n")
+  set guild: json_string(found, "guild")
+  set settled: payment_settle(guild, json_number(found, "number"), payment_gateway_name(gateway, gateway))
+  if: settled < 0
+    return: request_reply_text(request, 500, plain, "could not save\n")
+  call: request_reply_text(request, 200, "", "")
+  if: settled == 1
+    call: payment_announce(guild, json_number(found, "number"))
+  return: 0
+
+# {guild, number} of the unpaid invoice behind a gateway's id, else native_null().
+fn payment_find(gateway string, id string) -> ptr:
+  set key: "coinbase_charge_id"
+  if: gateway == "paypal"
+    set key: "paypal_invoice_id"
+  if: gateway == "stripe"
+    set key: "stripe_session_id"
+  # An event without an id must not match an invoice without one.
+  if: id == ""
+    return: native_null()
+  set guilds: json_keys(guild_states)
+  set g: 0
+  while: g < json_size(guilds)
+    set invoices: payment_invoices(json_as_text(json_item(guilds, g)))
+    set i: 0
+    while: i < json_size(invoices)
+      set invoice: json_item(invoices, i)
+      if: json_string(invoice, key) == id and not json_flag(invoice, "paid")
+        set out: json_object()
+        call: json_set(out, "guild", json_item(guilds, g))
+        call: json_set_int(out, "number", json_number(invoice, "number"))
+        return: out
+      set i: i + 1
+    set g: g + 1
+  return: native_null()

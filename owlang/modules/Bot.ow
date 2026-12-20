@@ -3,6 +3,8 @@ import "Community.ow"
 import "Moderation.ow"
 import "Protection.ow"
 import "Tickets.ow"
+import "Commissions.ow"
+import "Payments.ow"
 import "Roles.ow"
 import "Giveaways.ow"
 import "Github.ow"
@@ -16,6 +18,7 @@ fn bot_commands() -> ptr:
   set commands: json_array()
   call: moderation_commands(commands)
   call: tickets_commands(commands)
+  call: commissions_commands(commands)
   call: utility_commands(commands)
   call: roles_commands(commands)
   call: giveaways_commands(commands)
@@ -31,7 +34,7 @@ fn bot_commands() -> ptr:
 # name was its own.
 fn bot_slash(event ptr) -> int:
   set name: json_string(json_get(event, "data"), "name")
-  if: moderation_slash(name, event) or tickets_slash(name, event) or giveaways_slash(name, event)
+  if: moderation_slash(name, event) or tickets_slash(name, event) or commissions_slash(name, event) or giveaways_slash(name, event)
     return: 1
   if: minecraft_slash(name, event) or roles_slash(name, event) or protection_slash(name, event) or github_slash(name, event)
     return: 1
@@ -55,20 +58,22 @@ fn bot_slash(event ptr) -> int:
 
 fn bot_component(event ptr) -> int:
   set id: discord_custom_id(event)
-  if: tickets_component(id, event) or giveaways_component(id, event) or roles_component(id, event)
+  if: tickets_component(id, event) or commissions_component(id, event) or giveaways_component(id, event) or roles_component(id, event)
     return: 1
   call: log_line("WARN", "unknown component custom_id=" + id)
   return: respond(event, "⚠️ This button is no longer valid. Please use the latest panel.", 1)
 
 fn bot_modal(event ptr) -> int:
   set id: discord_custom_id(event)
+  if: commissions_modal(id, event)
+    return: 1
   return: log_line("WARN", "unknown modal custom_id=" + id)
 
 fn bot_typing(event ptr) -> int:
   set name: json_string(json_get(event, "data"), "name")
   if: name == "verify"
     return: verify_typing(event)
-  return: 0
+  return: commissions_typing(name, event)
 
 # ---- event handlers ----
 
@@ -93,6 +98,7 @@ fn on_message(unused int) -> int:
   call: ow_rt_spawn(native_callback("on_message_protection"), task_payload())
   call: ow_rt_spawn(native_callback("on_message_counting"), task_payload())
   call: ow_rt_spawn(native_callback("on_message_tickets"), task_payload())
+  call: ow_rt_spawn(native_callback("on_message_commissions"), task_payload())
   call: ow_rt_spawn(native_callback("on_message_minecraft"), task_payload())
   return: 0
 
@@ -104,6 +110,9 @@ fn on_message_counting(unused int) -> int:
 
 fn on_message_tickets(unused int) -> int:
   return: tickets_message(discord_event())
+
+fn on_message_commissions(unused int) -> int:
+  return: commissions_message(discord_event())
 
 fn on_message_minecraft(unused int) -> int:
   return: minecraft_message(discord_event())
@@ -157,8 +166,10 @@ fn bot_register() -> int:
 fn bot_online() -> int:
   call: giveaways_online()
   call: minecraft_online()
+  call: payments_online()
   return: github_online()
 
 fn bot_offline() -> int:
   call: minecraft_offline()
+  call: payments_offline()
   return: github_offline()

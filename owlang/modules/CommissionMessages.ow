@@ -1,0 +1,68 @@
+import "CommissionText.ow"
+
+# Passes messages between a commission's private channel and its thread, so the
+# client and the freelancers can talk before one of them gets access.
+
+# Copy of the commission whose channel or thread this is, native_null() if none.
+fn commission_by_place(guild string, place string) -> ptr:
+  set open: commission_open_list(guild)
+  if: json_has(open, place)
+    return: commission_find(guild, place)
+  set ids: json_keys(open)
+  set i: 0
+  while: i < json_size(ids)
+    set channel: json_as_text(json_item(ids, i))
+    if: json_string(json_get(open, channel), "discussion_thread_id") == place
+      return: commission_find(guild, channel)
+    set i: i + 1
+  return: native_null()
+
+fn commission_relay_text(intro string, message ptr) -> string:
+  set text: intro + first_text(text_trim(json_string(message, "content"), ""), "*(no text content)*")
+  set files: json_get(message, "attachments")
+  if: json_size(files) > 0
+    set text: text + "\n\nAttachments:"
+  set i: 0
+  while: i < json_size(files)
+    set text: text + "\n" + json_string(json_item(files, i), "url")
+    set i: i + 1
+  return: commission_truncate(text, 1900)
+
+# Sends text that may contain mentions without notifying anybody.
+fn commission_send_silent(channel string, text string) -> ptr:
+  set message: discord_message(text)
+  call: json_set(message, "allowed_mentions", json_parse("{\"parse\":[]}"))
+  return: discord_send_message(channel, message)
+
+fn commissions_message(event ptr) -> int:
+  set author: json_get(event, "author")
+  if: author == native_null() or json_flag(author, "bot")
+    return: 0
+  set guild: guild_of(event)
+  if: guild == ""
+    return: 0
+  set ticket: commission_by_place(guild, json_string(event, "channel_id"))
+  if: ticket == native_null()
+    return: 0
+  if: json_string(event, "channel_id") == json_string(ticket, "channel_id")
+    return: commission_client_message(guild, ticket, event)
+  set sent: commission_send_silent(json_string(ticket, "channel_id"), commission_relay_text("Freelancer " + json_string(author, "username") + ": ", event))
+  if: not discord_ok(sent)
+    call: log_line("ERROR", "commission failed to forward thread message message_id=" + json_string(event, "id") + " channel_id=" + json_string(ticket, "channel_id") + ": " + discord_error(sent))
+  return: 0
+
+fn commission_client_message(guild string, ticket ptr, event ptr) -> int:
+  if: actor_id(event) != json_string(ticket, "user_id")
+    return: 0
+  set thread: json_string(ticket, "discussion_thread_id")
+  if: thread == ""
+    return: log_line("WARN", "commission client message missing discussion thread channel_id=" + json_string(ticket, "channel_id"))
+  set sent: commission_send_silent(thread, commission_relay_text("Client " + mention(actor_id(event)) + " wrote:\n", event))
+  if: not discord_ok(sent)
+    return: log_line("ERROR", "commission failed to mirror client message message_id=" + json_string(event, "id") + " thread_id=" + thread + ": " + discord_error(sent))
+  # It may have been closed while the message was on its way.
+  set stored: json_get(commission_open_list(guild), json_string(ticket, "channel_id"))
+  if: stored == native_null()
+    return: 0
+  call: json_set_text(child_object(stored, "client_thread_messages"), json_string(event, "id"), json_string(discord_data(sent), "id"))
+  return: guild_save(guild) == ""

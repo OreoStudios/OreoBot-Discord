@@ -1,0 +1,154 @@
+import "CommissionText.ow"
+
+# Freelancers quote a commission from its log message; the client accepts or
+# declines in the private channel.
+
+# "<channel>:<quote>" as [channel, quote], native_null() when a part is missing.
+fn commission_quote_ids(rest string) -> ptr:
+  return: json_item(regex_find("(?s)^([^:]+):(.+)$", rest, 1), 0)
+
+fn commission_quote_button(event ptr, channel string) -> int:
+  set ticket: commission_find(guild_of(event), channel)
+  if: ticket == native_null()
+    return: respond(event, "Could not find this commission ticket.", 1)
+  set modal: discord_modal("commission_quote_modal:" + channel, "Quote Commission #" + commission_number(ticket))
+  call: json_set_int(discord_input(modal, "amount", "Quote amount", 1, "50.00", 1), "max_length", 20)
+  call: json_set_int(discord_input(modal, "currency", "Currency", 1, "EUR", 0), "max_length", 5)
+  call: json_set_int(discord_input(modal, "timeline", "Delivery timeline", 1, "e.g. 3 days", 1), "max_length", 100)
+  call: json_set_int(discord_input(modal, "message", "Message to client", 2, "Explain what is included in your quote.", 1), "max_length", 800)
+  return: discord_ok(discord_respond(event, 9, modal))
+
+fn commission_quote_amount(quote ptr) -> string:
+  return: text_fixed(json_decimal(quote, "amount"), 2) + " " + json_string(quote, "currency")
+
+fn commission_quote_submit(event ptr, channel string) -> int:
+  set guild: guild_of(event)
+  set typed: text_replace(text_trim(discord_field(event, "amount"), ""), ",", ".")
+  if: not text_is_float(typed) or text_to_float(typed) <= 0.0
+    return: respond(event, "Invalid quote amount. Use a number like `50.00`.", 1)
+  set ticket: json_get(commission_open_list(guild), channel)
+  if: ticket == native_null()
+    return: respond(event, "Could not find this commission ticket.", 1)
+  set client: json_string(ticket, "user_id")
+  set quotes: child_object(ticket, "quotes")
+  set id: "q" + text_fixed(time_now() * 1000000000.0, 0)
+  while: json_has(quotes, id)
+    set id: id + "1"
+  set quote: json_object()
+  call: json_set_text(quote, "id", id)
+  call: json_set_text(quote, "freelancer_id", actor_id(event))
+  call: json_set_float(quote, "amount", text_to_float(typed))
+  call: json_set_text(quote, "currency", first_text(text_upper(text_trim(discord_field(event, "currency"), "")), "EUR"))
+  call: json_set_text(quote, "timeline", text_trim(discord_field(event, "timeline"), ""))
+  call: json_set_text(quote, "message", text_trim(discord_field(event, "message"), ""))
+  call: json_set_text(quote, "status", "pending")
+  call: json_set_text(quote, "created_at", now_local())
+  call: json_set(quotes, id, quote)
+  call: guild_save(guild)
+  set message: discord_message(mention(client))
+  set embed: discord_embed("New Freelancer Quote", "", 15770880)
+  call: discord_embed_field(embed, "Freelancer", mention(actor_id(event)), 1)
+  call: discord_embed_field(embed, "Amount", commission_quote_amount(quote), 1)
+  call: discord_embed_field(embed, "Timeline", commission_safe_value(json_string(quote, "timeline")), 1)
+  call: discord_embed_field(embed, "Message", commission_safe_value(json_string(quote, "message")), 0)
+  call: discord_embed_now(embed)
+  call: discord_add_embed(message, embed)
+  set row: discord_row(message)
+  call: discord_button(row, 3, "Accept Quote", "commission_quote_accept:" + channel + ":" + id, "")
+  call: discord_button(row, 4, "Decline Quote", "commission_quote_decline:" + channel + ":" + id, "")
+  set sent: discord_send_message(channel, message)
+  if: not discord_ok(sent)
+    return: respond(event, "Quote saved, but failed to post in ticket: `" + discord_error(sent) + "`", 1)
+  return: respond(event, "Quote sent to " + mention(client) + " in <#" + channel + ">.", 1)
+
+# Marks one quote accepted and an earlier accepted one superseded.
+fn commission_mark_accepted(ticket ptr, quote ptr) -> int:
+  set quotes: json_get(ticket, "quotes")
+  set ids: json_keys(quotes)
+  set i: 0
+  while: i < json_size(ids)
+    set other: json_get(quotes, json_as_text(json_item(ids, i)))
+    if: json_string(other, "status") == "accepted"
+      call: json_set_text(other, "status", "superseded")
+    set i: i + 1
+  call: json_set_text(quote, "status", "accepted")
+  return: json_set(ticket, "accepted_freelancer_id", json_get(quote, "freelancer_id"))
+
+# rest: "<channel>:<quote>" from the button
+fn commission_quote_accept(event ptr, rest string) -> int:
+  set ids: commission_quote_ids(rest)
+  if: ids == native_null()
+    return: respond(event, "Invalid quote action.", 1)
+  set guild: guild_of(event)
+  set channel: json_as_text(json_item(ids, 1))
+  set id: json_as_text(json_item(ids, 2))
+  set stored: json_get(commission_open_list(guild), channel)
+  if: stored == native_null()
+    return: respond(event, "Could not find this commission ticket.", 1)
+  if: actor_id(event) != json_string(stored, "user_id")
+    return: respond(event, "Only the client can accept this quote.", 1)
+  if: not json_has(json_get(stored, "quotes"), id)
+    return: respond(event, "Could not find that quote.", 1)
+  call: commission_mark_accepted(stored, json_get(json_get(stored, "quotes"), id))
+  set ticket: json_copy(stored)
+  set quote: json_get(json_get(ticket, "quotes"), id)
+  set client: mention(json_string(ticket, "user_id"))
+  set freelancer: json_string(quote, "freelancer_id")
+  set done: discord_set_permission(channel, freelancer, 1, ticket_member_bits, "0")
+  if: not discord_ok(done)
+    return: respond(event, "Quote accepted, but I could not open the ticket for the freelancer: `" + discord_error(done) + "`", 1)
+  call: guild_save(guild)
+  call: discord_send_text(channel, "Quote accepted by " + client + ". " + mention(freelancer) + " now has access to this ticket.")
+  if: json_string(ticket, "discussion_thread_id") != ""
+    call: discord_send_text(json_string(ticket, "discussion_thread_id"), "Quote `" + id + "` was accepted by " + client + ". " + mention(freelancer) + " now has access to <#" + channel + ">.")
+  if: json_string(ticket, "log_message_id") != "" and json_string(ticket, "log_channel_id") != ""
+    call: commission_edit_log_buttons(guild, ticket, 0)
+  call: commission_accepted_dm(ticket, quote)
+  return: respond(event, "Quote accepted. The freelancer can now access this ticket.", 1)
+
+fn commission_accepted_dm(ticket ptr, quote ptr) -> int:
+  set freelancer: json_string(quote, "freelancer_id")
+  set dm: discord_dm(freelancer)
+  if: dm == ""
+    return: log_line("ERROR", "commission failed to create DM for freelancer freelancer_id=" + freelancer)
+  set sent: discord_send_text(dm, "OreoManager: Your quote for Commission #" + commission_number(ticket) + " was accepted. You can now access the ticket: <#" + json_string(ticket, "channel_id") + ">\nAmount: " + commission_quote_amount(quote) + "\nTimeline: " + json_string(quote, "timeline"))
+  if: not discord_ok(sent)
+    return: log_line("ERROR", "commission failed to DM freelancer freelancer_id=" + freelancer + ": " + discord_error(sent))
+  return: 1
+
+fn commission_quote_decline(event ptr, rest string) -> int:
+  set ids: commission_quote_ids(rest)
+  if: ids == native_null()
+    return: respond(event, "Invalid quote action.", 1)
+  set ticket: commission_find(guild_of(event), json_as_text(json_item(ids, 1)))
+  if: ticket == native_null()
+    return: respond(event, "Could not find this commission ticket.", 1)
+  if: actor_id(event) != json_string(ticket, "user_id")
+    return: respond(event, "Only the client can decline this quote.", 1)
+  set modal: discord_modal("commission_quote_decline_modal:" + rest, "Decline Quote")
+  call: json_set_int(discord_input(modal, "reason", "Why are you declining?", 2, "", 1), "max_length", 800)
+  return: discord_ok(discord_respond(event, 9, modal))
+
+fn commission_quote_decline_submit(event ptr, rest string) -> int:
+  set ids: commission_quote_ids(rest)
+  if: ids == native_null()
+    return: respond(event, "Invalid quote action.", 1)
+  set guild: guild_of(event)
+  set channel: json_as_text(json_item(ids, 1))
+  set id: json_as_text(json_item(ids, 2))
+  set reason: text_trim(discord_field(event, "reason"), "")
+  set ticket: json_get(commission_open_list(guild), channel)
+  if: ticket == native_null()
+    return: respond(event, "Could not find this commission ticket.", 1)
+  set client: json_string(ticket, "user_id")
+  if: actor_id(event) != client
+    return: respond(event, "Only the client can decline this quote.", 1)
+  set thread: json_string(ticket, "discussion_thread_id")
+  set quote: child_object(child_object(ticket, "quotes"), id)
+  call: json_set_text(quote, "status", "declined")
+  call: json_set_text(quote, "reason", reason)
+  call: guild_save(guild)
+  call: discord_send_text(channel, "Quote declined by " + mention(client) + ". Reason: " + reason)
+  if: thread != ""
+    call: discord_send_text(thread, "Quote `" + id + "` was declined. Reason: " + reason)
+  return: respond(event, "Quote declined and your reason was sent.", 1)

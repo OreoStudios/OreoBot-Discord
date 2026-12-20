@@ -1,0 +1,497 @@
+import "Payments.ow"
+import "CommissionHelpers.ow"
+
+# Invoices: /invoice, the Issue Invoice button of a commission, and the buttons
+# on an invoice. Invoices live in commissions_runtime.invoices of the guild.
+
+fn invoice_commands(commands ptr) -> int:
+  set command: discord_command(commands, "invoice", "Create a payment invoice for a commission", "8")
+  set create: discord_option(command, 1, "create", "Generate a PayPal invoice for a client", 0)
+  call: discord_option(create, 6, "client", "The client to invoice", 1)
+  call: discord_option(create, 10, "amount", "Invoice total (e.g. 50.00)", 1)
+  call: discord_option(create, 3, "description", "Service / work description", 1)
+  set currency: discord_option(create, 3, "currency", "Currency code — leave blank to use your configured default", 0)
+  call: json_set_bool(currency, "autocomplete", 1)
+  call: discord_option(create, 3, "note", "Additional note (e.g. Due in 7 days)", 0)
+  call: discord_option(command, 1, "list", "List all invoices for this server", 0)
+  set cancel: discord_option(command, 1, "cancel", "Void and cancel an invoice", 0)
+  call: discord_option(cancel, 6, "client", "The client the invoice was issued to", 1)
+  call: discord_option(cancel, 4, "number", "Invoice number (e.g. 4 for INV-0004)", 1)
+  return: 0
+
+fn invoice_slash(name string, event ptr) -> int:
+  if: name != "invoice"
+    return: 0
+  switch: discord_subcommand(event)
+    case "create":
+      call: invoice_create(event)
+    case "list":
+      call: invoice_show_all(event)
+    case "cancel":
+      call: invoice_cancel(event)
+    default:
+      return: 1
+  return: 1
+
+fn invoice_component(id string, event ptr) -> int:
+  if: starts_with(id, "commission_invoice_btn:")
+    call: invoice_open_form(text_sub(id, len("commission_invoice_btn:"), -1), event)
+    return: 1
+  if: starts_with(id, "invoice_crypto:")
+    call: invoice_show_crypto(text_to_int(text_sub(id, len("invoice_crypto:"), -1)), event)
+    return: 1
+  if: starts_with(id, "invoice_lang:")
+    call: invoice_show_language(text_sub(id, len("invoice_lang:"), -1), event)
+    return: 1
+  return: 0
+
+fn invoice_modal(id string, event ptr) -> int:
+  if: not starts_with(id, "commission_invoice_modal:")
+    return: 0
+  call: invoice_from_form(text_sub(id, len("commission_invoice_modal:"), -1), event)
+  return: 1
+
+# ---- currency autocomplete ----
+
+# Every currency Stripe supports.
+fn invoice_currencies() -> ptr:
+  return: text_split("USD — US Dollar|EUR — Euro|GBP — British Pound|CAD — Canadian Dollar|AUD — Australian Dollar|CHF — Swiss Franc|JPY — Japanese Yen|NZD — New Zealand Dollar|SEK — Swedish Krona|NOK — Norwegian Krone|DKK — Danish Krone|HKD — Hong Kong Dollar|SGD — Singapore Dollar|MXN — Mexican Peso|BRL — Brazilian Real|INR — Indian Rupee|PLN — Polish Zloty|CZK — Czech Koruna|HUF — Hungarian Forint|RON — Romanian Leu|BGN — Bulgarian Lev|HRK — Croatian Kuna|ISK — Icelandic Krona|TRY — Turkish Lira|RUB — Russian Ruble|ZAR — South African Rand|AED — UAE Dirham|SAR — Saudi Riyal|QAR — Qatari Riyal|KWD — Kuwaiti Dinar|BHD — Bahraini Dinar|OMR — Omani Rial|ILS — Israeli Shekel|EGP — Egyptian Pound|MAD — Moroccan Dirham|KES — Kenyan Shilling|NGN — Nigerian Naira|GHS — Ghanaian Cedi|TZS — Tanzanian Shilling|UGX — Ugandan Shilling|KRW — South Korean Won|CNY — Chinese Yuan|TWD — Taiwan Dollar|THB — Thai Baht|MYR — Malaysian Ringgit|IDR — Indonesian Rupiah|PHP — Philippine Peso|VND — Vietnamese Dong|PKR — Pakistani Rupee|BDT — Bangladeshi Taka|LKR — Sri Lankan Rupee|NPR — Nepalese Rupee|CLP — Chilean Peso|COP — Colombian Peso|PEN — Peruvian Sol|ARS — Argentine Peso|UYU — Uruguayan Peso|BOB — Bolivian Boliviano|PYG — Paraguayan Guarani|GTQ — Guatemalan Quetzal|CRC — Costa Rican Colon|HNL — Honduran Lempira|NIO — Nicaraguan Córdoba|DOP — Dominican Peso|JMD — Jamaican Dollar|TTD — Trinidad Dollar|BBD — Barbadian Dollar|XCD — East Caribbean Dollar|AWG — Aruban Florin|ANG — Netherlands Antillean Guilder|BMD — Bermudian Dollar|KYD — Cayman Islands Dollar|FJD — Fijian Dollar|PGK — Papua New Guinean Kina|WST — Samoan Tala|TOP — Tongan Pa'anga|SBD — Solomon Islands Dollar|VUV — Vanuatu Vatu|XPF — CFP Franc|XOF — West African CFA Franc|XAF — Central African CFA Franc|GNF — Guinean Franc|MGA — Malagasy Ariary|MZN — Mozambican Metical|ZMW — Zambian Kwacha|MWK — Malawian Kwacha|ETB — Ethiopian Birr|RWF — Rwandan Franc|BIF — Burundian Franc|DJF — Djiboutian Franc|KMF — Comorian Franc|MRU — Mauritanian Ouguiya|SCR — Seychellois Rupee|MUR — Mauritian Rupee|MVR — Maldivian Rufiyaa|BTN — Bhutanese Ngultrum|MMK — Myanmar Kyat|KHR — Cambodian Riel|LAK — Lao Kip|MNT — Mongolian Tugrik|AMD — Armenian Dram|GEL — Georgian Lari|AZN — Azerbaijani Manat|KZT — Kazakhstani Tenge|UZS — Uzbekistani Som|TJS — Tajikistani Somoni|KGS — Kyrgyzstani Som|TMT — Turkmenistani Manat|AFN — Afghan Afghani|IRR — Iranian Rial|IQD — Iraqi Dinar|LBP — Lebanese Pound|SYP — Syrian Pound|JOD — Jordanian Dinar|YER — Yemeni Rial|SDG — Sudanese Pound|LYD — Libyan Dinar|TND — Tunisian Dinar|DZD — Algerian Dinar|MKD — Macedonian Denar|ALL — Albanian Lek|BAM — Bosnia-Herzegovina Convertible Mark|RSD — Serbian Dinar|MDL — Moldovan Leu|UAH — Ukrainian Hryvnia|BYN — Belarusian Ruble", "|")
+
+fn invoice_typing(name string, event ptr) -> int:
+  if: name != "invoice"
+    return: 0
+  set typed: ""
+  if: discord_subcommand(event) == "create" and discord_focused(event) == "currency"
+    set typed: text_upper(text_trim(discord_option_text(event, "currency", ""), ""))
+  set usual: commission_default_invoice_currency()
+  set answer: json_object()
+  call: json_set(answer, "choices", json_array())
+  # An empty field offers the configured currency first.
+  if: typed == ""
+    call: discord_choice(answer, usual + " (your default)", json_text(usual))
+  set labels: invoice_currencies()
+  set i: 0
+  while: i < json_size(labels) and json_size(json_get(answer, "choices")) < 25
+    set label: json_as_text(json_item(labels, i))
+    set code: text_sub(label, 0, 3)
+    if: contains(text_upper(label), typed) and not (typed == "" and code == usual)
+      call: discord_choice(answer, label, json_text(code))
+    set i: i + 1
+  call: discord_reply_choices(event, json_get(answer, "choices"))
+  return: 1
+
+# ---- issuing ----
+
+fn invoice_no_method(guild string) -> int:
+  return: not payments_ready and commission_paypal_email(guild) == "" and commission_paypal_me(guild) == ""
+
+fn invoice_create(event ptr) -> int:
+  set guild: guild_of(event)
+  if: invoice_no_method(guild)
+    return: respond(event, "❌ No payment method configured. Set up a gateway via `/commission setup` or the `payment` block in `config.json`.", 1)
+  set draft: json_object()
+  call: json_set_text(draft, "channel_id", json_string(event, "channel_id"))
+  call: json_set_text(draft, "client_id", discord_option_text(event, "client", ""))
+  call: json_set_float(draft, "amount", json_as_float(discord_option_value(event, "amount")))
+  call: json_set_text(draft, "currency", text_upper(discord_option_text(event, "currency", commission_default_invoice_currency())))
+  call: json_set_text(draft, "description", discord_option_text(event, "description", ""))
+  call: json_set_text(draft, "note", discord_option_text(event, "note", ""))
+  return: invoice_issue(event, draft, 0)
+
+# The Issue Invoice button of a commission channel.
+fn invoice_open_form(channel string, event ptr) -> int:
+  set ticket: commission_open_ticket(guild_of(event), channel)
+  if: ticket == native_null()
+    return: respond(event, "❌ Could not find the commission data for this channel.", 1)
+  set usual: commission_default_invoice_currency()
+  # Cut by bytes as in Go; a character cut in half becomes a replacement mark.
+  set about: blob_as_text(blob_text(text_sub(json_string(ticket, "service_name") + " — " + json_string(ticket, "details"), 0, 100)))
+  set form: discord_modal("commission_invoice_modal:" + channel, "Issue Invoice — Commission #" + text_pad(json_number(ticket, "number"), 4))
+  call: json_set_int(discord_input(form, "amount", "Amount to charge", 1, "e.g. 50.00", 1), "max_length", 20)
+  call: json_set_int(discord_input(form, "currency", "Currency (default: " + usual + ")", 1, usual, 0), "max_length", 5)
+  set description: discord_input(form, "description", "Invoice description (pre-filled)", 2, "", 1)
+  call: json_set_text(description, "value", about)
+  call: json_set_int(description, "max_length", 500)
+  call: json_set_int(discord_input(form, "note", "Additional note (optional)", 1, "e.g. Due in 7 days", 0), "max_length", 200)
+  return: discord_ok(discord_respond(event, 9, form))
+
+fn invoice_from_form(channel string, event ptr) -> int:
+  set guild: guild_of(event)
+  set ticket: commission_open_ticket(guild, channel)
+  if: ticket == native_null()
+    return: respond(event, "❌ Could not find the commission data. The ticket may have been closed.", 1)
+  set amount: text_to_float(text_replace(text_trim(discord_field(event, "amount"), ""), ",", "."))
+  if: amount <= 0.0
+    return: respond(event, "❌ Invalid amount. Please enter a number like `50.00` or `50,00`.", 1)
+  if: invoice_no_method(guild)
+    return: respond(event, "❌ No payment method configured.", 1)
+  set service: json_string(ticket, "service_name")
+  set draft: json_object()
+  call: json_set_text(draft, "channel_id", channel)
+  call: json_set_text(draft, "client_id", json_string(ticket, "user_id"))
+  call: json_set_float(draft, "amount", amount)
+  call: json_set_text(draft, "currency", text_upper(first_text(text_trim(discord_field(event, "currency"), ""), commission_default_invoice_currency())))
+  call: json_set_text(draft, "description", first_text(text_trim(discord_field(event, "description"), ""), service))
+  call: payment_keep(draft, "service_name", service)
+  call: json_set_text(draft, "note", text_trim(discord_field(event, "note"), ""))
+  return: invoice_issue(event, draft, 1)
+
+# Takes the next number. Saved at once: a number that a gateway has seen must
+# not be given out again after a crash.
+fn invoice_next_number(guild string) -> int:
+  set number: json_number(commission_state(guild), "invoice_counter") + 1
+  call: json_set_int(commission_state(guild), "invoice_counter", number)
+  call: guild_save(guild)
+  return: number
+
+# Creates the payment links, stores the invoice and posts it. form is 1 for the
+# commission form, whose texts differ a little from /invoice create.
+fn invoice_issue(event ptr, invoice ptr, form int) -> int:
+  call: discord_defer(event, 1)
+  set guild: guild_of(event)
+  set number: invoice_next_number(guild)
+  call: json_set_int(invoice, "number", number)
+  call: json_set_text(invoice, "guild_id", guild)
+  call: json_set_text(invoice, "created_by", actor_id(event))
+  call: json_set_text(invoice, "created_at", now_local())
+  call: json_set_bool(invoice, "paid", 0)
+  set links: invoice_link_buttons(invoice)
+  set buttons: json_get(links, "buttons")
+  set errors: list_join(json_get(links, "errors"), payment_crypto(invoice))
+  set paypal_only: json_size(buttons) == 0 and commission_paypal_email(guild) != ""
+  call: json_push(payment_invoices(guild), invoice)
+  call: guild_save(guild)
+  set embed: invoice_new_embed(event, invoice, form, paypal_only)
+  if: json_size(json_get(invoice, "coinbase_crypto_payments")) > 0
+    call: invoice_crypto_button(buttons, number, lang_active)
+  call: invoice_add_languages(buttons, number)
+  set message: discord_message(mention(json_string(invoice, "client_id")))
+  call: discord_add_embed(message, embed)
+  call: json_set(message, "components", invoice_rows(buttons))
+  set sent: discord_send_message(json_string(invoice, "channel_id"), message)
+  if: not discord_ok(sent)
+    return: followup(event, "❌ Failed to post invoice: " + discord_error(sent))
+  call: json_set_text(payment_invoice(guild, number), "message_id", json_string(discord_data(sent), "id"))
+  call: guild_save(guild)
+  return: followup(event, invoice_posted_text(invoice, form) + invoice_errors_text(guild, errors, json_size(buttons)))
+
+fn invoice_money(invoice ptr) -> string:
+  return: "**" + text_fixed(json_decimal(invoice, "amount"), 2) + " " + json_string(invoice, "currency") + "**"
+
+fn invoice_posted_text(invoice ptr, form int) -> string:
+  set tag: "`" + invoice_tag(json_number(invoice, "number")) + "`"
+  set client: mention(json_string(invoice, "client_id"))
+  if: form
+    return: "✅ Invoice " + tag + " posted — " + invoice_money(invoice) + " for " + client + "."
+  return: "✅ Invoice " + tag + " posted for " + client + " — " + invoice_money(invoice) + "."
+
+fn invoice_bullets(errors ptr) -> string:
+  return: "• " + text_join(errors, "\n• ")
+
+fn invoice_errors_text(guild string, errors ptr, buttons int) -> string:
+  if: json_size(errors) == 0
+    return: ""
+  set text: "\n\n⚠️ Some payment gateways failed:\n" + invoice_bullets(errors)
+  if: buttons > 0
+    return: text + "\nThe invoice was posted with the remaining available payment method(s)."
+  if: commission_paypal_email(guild) != ""
+    return: text + "\nThe invoice was posted with the PayPal email as fallback — no payment button is available."
+  return: text + "\nNo payment methods are available on this invoice."
+
+# ---- embeds ----
+
+# Only the true value is written, as in Go.
+fn invoice_field(embed ptr, name string, value string, inline int) -> int:
+  call: discord_embed_field(embed, name, value, inline)
+  set fields: json_get(embed, "fields")
+  if: not inline
+    call: json_remove(json_item(fields, json_size(fields) - 1), "inline")
+  return: 0
+
+fn invoice_heading(invoice ptr, code string) -> ptr:
+  set tag: invoice_tag(json_number(invoice, "number"))
+  set client: json_string(invoice, "client_id")
+  set embed: discord_embed(fill(tr_in(code, "invoice_embed_title"), "number", tag), fill(tr_in(code, "invoice_embed_desc"), "user", client), 15770880)
+  call: invoice_field(embed, tr_in(code, "invoice_field_number"), "`" + tag + "`", 1)
+  call: invoice_field(embed, tr_in(code, "invoice_field_client"), mention(client), 1)
+  call: invoice_field(embed, tr_in(code, "invoice_field_amount"), invoice_amount_text(invoice, code), 1)
+  return: embed
+
+# The embed of the message that announces a new invoice.
+fn invoice_new_embed(event ptr, invoice ptr, form int, paypal_only int) -> ptr:
+  set code: lang_active
+  set embed: invoice_heading(invoice, code)
+  if: form
+    call: invoice_field(embed, tr("invoice_field_service"), json_string(invoice, "service_name"), 1)
+    call: invoice_field(embed, tr("invoice_field_description"), json_string(invoice, "description"), 0)
+  else:
+    call: invoice_field(embed, tr("invoice_field_service"), json_string(invoice, "description"), 0)
+  if: paypal_only
+    call: invoice_field(embed, tr("invoice_field_paypal_to"), "`" + commission_paypal_email(guild_of(event)) + "`", 1)
+  if: json_string(invoice, "note") != ""
+    call: invoice_field(embed, tr("invoice_field_note"), json_string(invoice, "note"), 0)
+  call: invoice_notices(embed, code)
+  set by: "Created by "
+  if: form
+    set by: "Issued by "
+  call: discord_embed_footer(embed, by + json_string(discord_user(event), "username") + " • " + time_format(time_now(), "%b %-d, %Y", ""))
+  call: json_set_text(embed, "timestamp", now_local())
+  return: embed
+
+# The embed of a stored invoice in any language.
+fn invoice_embed(invoice ptr, code string) -> ptr:
+  set embed: invoice_heading(invoice, code)
+  if: json_string(invoice, "service_name") != ""
+    call: invoice_field(embed, tr_in(code, "invoice_field_service"), json_string(invoice, "service_name"), 1)
+  if: json_string(invoice, "description") != ""
+    call: invoice_field(embed, tr_in(code, "invoice_field_description"), json_string(invoice, "description"), 0)
+  if: json_string(invoice, "note") != ""
+    call: invoice_field(embed, tr_in(code, "invoice_field_note"), json_string(invoice, "note"), 0)
+  call: invoice_notices(embed, code)
+  return: embed
+
+# The handling fee every enabled gateway charges, -1.0 when they differ.
+fn invoice_common_fee() -> float:
+  set gateways: text_split("paypal,stripe,coinbase", ",")
+  set fee: 0.0
+  set found: 0
+  set i: 0
+  while: i < 3
+    set gateway: "payment." + json_as_text(json_item(gateways, i))
+    if: cfg_flag(gateway + ".enabled")
+      if: found and cfg_float(gateway + ".handling_fee") != fee
+        return: -1.0
+      set fee: cfg_float(gateway + ".handling_fee")
+      set found: 1
+    set i: i + 1
+  # A negative fee is not charged.
+  if: fee < 0.0
+    return: 0.0
+  return: fee
+
+fn invoice_percent(fee float) -> string:
+  return: json_as_text(json_float(fee * 100.0))
+
+fn invoice_amount_text(invoice ptr, code string) -> string:
+  set amount: json_decimal(invoice, "amount")
+  set fee: invoice_common_fee()
+  set key: "invoice_amount_plain"
+  if: fee < 0.0
+    set key: "invoice_amount_varies"
+  if: fee > 0.0
+    set text: fill(tr_in(code, "invoice_amount_fee"), "base", text_fixed(amount, 2))
+    set text: fill(fill(text, "fee", invoice_percent(fee)), "total", text_fixed(amount * (1.0 + fee), 2))
+    return: fill(text, "currency", json_string(invoice, "currency"))
+  return: fill(fill(tr_in(code, key), "amount", text_fixed(amount, 2)), "currency", json_string(invoice, "currency"))
+
+# The fee explanation and the legal notice, each only when it applies.
+fn invoice_notices(embed ptr, code string) -> int:
+  set fee: invoice_common_fee()
+  if: fee > 0.0
+    call: invoice_field(embed, tr_in(code, "invoice_fee_notice_title"), fill(tr_in(code, "invoice_fee_notice"), "fee", invoice_percent(fee)), 0)
+  set entity: text_trim(cfg_text("commissions.legal_entity"), "")
+  if: entity != ""
+    call: invoice_field(embed, tr_in(code, "invoice_legal_title"), fill(tr_in(code, "invoice_legal_body"), "entity", entity), 0)
+  return: 0
+
+fn payment_footer(guild string) -> string:
+  set names: json_array()
+  if: cfg_flag("payment.paypal.enabled") and cfg_text("payment.paypal.client_id") != ""
+    call: json_push_text(names, payment_gateway_name("paypal", "PayPal"))
+  if: stripe_active()
+    call: json_push_text(names, payment_gateway_name("stripe", "Stripe"))
+  if: cfg_flag("payment.coinbase.enabled") and (cfg_text("payment.coinbase.api_key") != "" or cdp_configured())
+    call: json_push_text(names, payment_gateway_name("coinbase", "Coinbase"))
+  if: json_size(names) > 0
+    return: "Payments accepted via: " + text_join(names, " • ")
+  if: commission_paypal_email(guild) != ""
+    return: "Payments via PayPal • " + commission_paypal_email(guild)
+  return: ""
+
+# ---- buttons: plain lists first, split into rows at the end ----
+
+fn invoice_button(buttons ptr, style int, label string, id string, emoji string) -> int:
+  set holder: json_object()
+  call: json_set(holder, "components", buttons)
+  call: discord_button(holder, style, label, id, emoji)
+  return: 0
+
+# Discord allows five buttons in a row.
+fn invoice_rows(buttons ptr) -> ptr:
+  set message: json_object()
+  set row: native_null()
+  set i: 0
+  while: i < json_size(buttons)
+    if: mod(i, 5) == 0
+      set row: discord_row(message)
+    call: json_push(json_get(row, "components"), json_item(buttons, i))
+    set i: i + 1
+  return: discord_list(message, "components")
+
+# Asks the gateways for links; PayPal.me is the fallback. Returns {buttons, errors}.
+fn invoice_link_buttons(invoice ptr) -> ptr:
+  set links: json_object()
+  if: payments_ready
+    set links: payment_links(invoice)
+  set made: json_get(links, "buttons")
+  set buttons: json_array()
+  set i: 0
+  while: i < json_size(made)
+    set link: json_item(made, i)
+    call: invoice_button(buttons, 5, json_string(link, "label"), json_string(link, "url"), json_string(link, "emoji"))
+    set i: i + 1
+  set me: commission_paypal_me(json_string(invoice, "guild_id"))
+  if: json_size(buttons) == 0 and me != ""
+    set amount: text_fixed(json_decimal(invoice, "amount"), 2)
+    set currency: json_string(invoice, "currency")
+    call: invoice_button(buttons, 5, tr2("invoice_paypalme_button", "amount", amount, "currency", currency), "https://paypal.me/" + me + "/" + amount + currency, "💳")
+  set out: json_object()
+  call: json_set(out, "buttons", buttons)
+  call: json_set(out, "errors", json_get(links, "errors"))
+  return: out
+
+fn invoice_crypto_button(buttons ptr, number int, code string) -> int:
+  return: invoice_button(buttons, 2, tr_in(code, "invoice_crypto_button"), "invoice_crypto:" + number, "🪙")
+
+fn invoice_add_languages(buttons ptr, number int) -> int:
+  set languages: invoice_language_buttons_prefix("invoice_lang:" + number + ":")
+  set i: 0
+  while: i < json_size(languages)
+    call: json_push(buttons, json_item(languages, i))
+    set i: i + 1
+  return: 0
+
+# One button per language of lang.yml with custom id prefix + code; an empty
+# list when there is only one language.
+fn invoice_language_buttons_prefix(prefix string) -> ptr:
+  set buttons: json_array()
+  set codes: lang_available()
+  if: json_size(codes) < 2
+    return: buttons
+  set flags: json_parse("{\"en\":\"🇬🇧\",\"fr\":\"🇫🇷\",\"es\":\"🇪🇸\",\"de\":\"🇩🇪\",\"it\":\"🇮🇹\",\"pt\":\"🇵🇹\",\"nl\":\"🇳🇱\",\"pl\":\"🇵🇱\",\"ru\":\"🇷🇺\",\"ja\":\"🇯🇵\",\"zh\":\"🇨🇳\",\"ar\":\"🇸🇦\",\"tr\":\"🇹🇷\"}")
+  set i: 0
+  while: i < json_size(codes)
+    set code: json_as_text(json_item(codes, i))
+    call: invoice_button(buttons, 2, text_upper(code), prefix + code, json_string(flags, code))
+    set i: i + 1
+  return: buttons
+
+# The buttons of a stored invoice. Reuses its links: no gateway is asked.
+fn invoice_stored_buttons(invoice ptr, code string) -> ptr:
+  set buttons: json_array()
+  call: invoice_stored_link(buttons, invoice, "paypal", "paypal_payer_url", "PayPal")
+  call: invoice_stored_link(buttons, invoice, "stripe", "stripe_payment_url", "Stripe")
+  call: invoice_stored_link(buttons, invoice, "coinbase", "coinbase_hosted_url", "Coinbase")
+  if: json_size(json_get(invoice, "coinbase_crypto_payments")) > 0
+    call: invoice_crypto_button(buttons, json_number(invoice, "number"), code)
+  call: invoice_add_languages(buttons, json_number(invoice, "number"))
+  return: buttons
+
+fn invoice_stored_link(buttons ptr, invoice ptr, gateway string, key string, label string) -> int:
+  if: json_string(invoice, key) == ""
+    return: 0
+  return: invoice_button(buttons, 5, first_text(cfg_text("payment." + gateway + ".button_label"), label), json_string(invoice, key), "💳")
+
+# ---- viewing ----
+
+fn invoice_show_all(event ptr) -> int:
+  set invoices: payment_invoices(guild_of(event))
+  if: json_size(invoices) == 0
+    return: respond(event, "📭 No invoices on record.", 1)
+  set text: "**Invoices** (" + json_size(invoices) + " total):\n\n"
+  set i: 0
+  while: i < json_size(invoices)
+    set invoice: json_item(invoices, i)
+    set state: "unpaid"
+    if: json_flag(invoice, "paid")
+      set state: "✅ paid"
+    set text: text + "`" + invoice_tag(json_number(invoice, "number")) + "` — " + mention(json_string(invoice, "client_id")) + " — " + invoice_money(invoice) + " — " + state + "\n"
+    set i: i + 1
+  return: respond(event, text, 1)
+
+# rest: "<number>:<language code>"
+fn invoice_show_language(rest string, event ptr) -> int:
+  set colon: text_find(rest, ":", 0)
+  if: colon < 0
+    return: 0
+  set code: text_sub(rest, colon + 1, -1)
+  set invoice: payment_invoice(guild_of(event), text_to_int(text_sub(rest, 0, colon)))
+  if: invoice == native_null()
+    return: respond(event, tr_in(code, "invoice_crypto_none"), 1)
+  set message: json_object()
+  call: discord_add_embed(message, invoice_embed(invoice, code))
+  call: json_set(message, "components", invoice_rows(invoice_stored_buttons(invoice, code)))
+  return: discord_ok(discord_respond(event, 4, discord_private(message, 1)))
+
+# One embed per asset with a QR code, the amount and the address.
+fn invoice_show_crypto(number int, event ptr) -> int:
+  set payments: json_get(payment_invoice(guild_of(event), number), "coinbase_crypto_payments")
+  if: json_size(payments) == 0
+    return: respond(event, tr("invoice_crypto_none"), 1)
+  set message: discord_message(tr1("invoice_crypto_panel_title", "number", invoice_tag(number)))
+  set i: 0
+  while: i < json_size(payments)
+    call: discord_add_embed(message, invoice_crypto_embed(json_item(payments, i)))
+    set i: i + 1
+  return: discord_ok(discord_respond(event, 4, discord_private(message, 1)))
+
+fn invoice_crypto_embed(payment ptr) -> ptr:
+  set asset: json_string(payment, "asset")
+  set network: json_string(payment, "network")
+  set address: json_string(payment, "address")
+  set amount: json_string(payment, "amount")
+  set title: tr1("invoice_crypto_name", "asset", asset)
+  set about: tr3("invoice_crypto_value", "amount", amount, "asset", asset, "address", address)
+  if: network != ""
+    set title: tr2("invoice_crypto_name_net", "asset", asset, "network", network)
+    set about: fill(tr3("invoice_crypto_value_net", "amount", amount, "asset", asset, "network", network), "address", address)
+  set embed: discord_embed(title, about, 15770880)
+  # Bitcoin wallets read the amount from the code as well.
+  set code: address
+  if: asset == "BTC"
+    set code: "bitcoin:" + address + "?amount=" + amount
+  call: discord_embed_picture(embed, "image", "https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=" + url_encode(code))
+  return: embed
+
+# ---- cancelling ----
+
+fn invoice_cancel(event ptr) -> int:
+  set guild: guild_of(event)
+  set client: discord_option_text(event, "client", "")
+  set number: discord_option_int(event, "number", 0)
+  set tag: "`" + invoice_tag(number) + "`"
+  set invoice: payment_invoice(guild, number)
+  if: invoice == native_null()
+    return: respond(event, "❌ No invoice " + tag + " found.", 1)
+  set owner: json_string(invoice, "client_id")
+  if: owner != client
+    return: respond(event, "❌ " + tag + " was issued to " + mention(owner) + ", not " + mention(client) + ". Double-check the number.", 1)
+  if: json_flag(invoice, "paid")
+    return: respond(event, "❌ " + tag + " is already paid and cannot be voided.", 1)
+  if: json_flag(invoice, "voided")
+    return: respond(event, "ℹ️ " + tag + " is already cancelled.", 1)
+  call: json_set_bool(invoice, "voided", 1)
+  call: guild_save(guild)
+  set errors: json_array()
+  if: payments_ready
+    set errors: payment_cancel(invoice)
+  call: invoice_mark_cancelled(invoice)
+  if: json_string(invoice, "channel_id") != ""
+    call: discord_send_text(json_string(invoice, "channel_id"), tr2("invoice_cancelled_notice", "number", invoice_tag(number), "user", mention(owner)))
+  set text: "✅ Invoice " + tag + " for " + mention(client) + " has been **voided and cancelled**."
+  if: json_size(errors) > 0
+    set text: text + "\n\n⚠️ Some gateways couldn't be cancelled automatically (the invoice is still voided in the bot, so payments won't be recorded):\n" + invoice_bullets(errors)
+  return: respond(event, text, 1)
+
+# Marks the posted message as cancelled and takes its buttons away.
+fn invoice_mark_cancelled(invoice ptr) -> int:
+  if: json_string(invoice, "channel_id") == "" or json_string(invoice, "message_id") == ""
+    return: 0
+  set embed: invoice_embed(invoice, lang_active)
+  call: json_set_int(embed, "color", 15548997)
+  call: json_set_text(embed, "title", "🚫 " + json_string(embed, "title"))
+  call: json_set_text(embed, "description", "**" + tr("invoice_cancelled_banner") + "**\n\n" + json_string(embed, "description"))
+  set message: json_object()
+  call: discord_add_embed(message, embed)
+  call: json_set(message, "components", json_array())
+  return: discord_ok(discord_edit_message(json_string(invoice, "channel_id"), json_string(invoice, "message_id"), message))

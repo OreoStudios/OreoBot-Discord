@@ -1,0 +1,47 @@
+# Payment webhooks: signatures, repeats, unknown invoices.
+answer GET /users/200000000000000007 200 {"id":"200000000000000007","username":"client","discriminator":"0","avatar":""}
+answer GET /users/200000000000000008 200 {"id":"200000000000000008","username":"other","discriminator":"0","avatar":""}
+answer POST /channels/400000000000000066/messages 403 {"message":"Missing Access","code":50001}
+# Wrong paths and bodies
+request POST http://127.0.0.1:8471/nope {"body":"{}"}
+request GET http://127.0.0.1:8471/ {"body":""}
+request POST http://127.0.0.1:8471/webhook/stripe/ {"body":"{}"}
+request GET http://127.0.0.1:8471/ipn/paypal {"body":""}
+request POST http://127.0.0.1:8471/ipn/paypal {"body":"{bad"}
+request POST http://127.0.0.1:8471/ipn/paypal {"body":"[]"}
+request POST http://127.0.0.1:8471/ipn/paypal {"body":"null"}
+request POST http://127.0.0.1:8471/ipn/paypal {"body":"{\"event_type\":5}"}
+request POST http://127.0.0.1:8471/ipn/paypal {"body":"{\"event_type\":\"X\",\"resource\":\"y\"}"}
+# Stripe signatures
+request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"id\":\"evt\",\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_1\"}}}"}
+request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"id\":\"evt\",\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_1\"}}}","headers":"Stripe-Signature: t=1,v1=00"}
+request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"id\":\"evt\",\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_1\"}}}","headers":"Stripe-Signature: nonsense"}
+request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"id\":\"evt\",\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_1\"}}}","stripe":"whsec_wrong"}
+request POST http://127.0.0.1:8471/webhook/stripe {"body":"{bad","stripe":"whsec_test"}
+request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"id\":\"evt\",\"type\":\"payment_intent.created\",\"data\":{\"object\":{\"id\":\"cs_1\"}}}","stripe":"whsec_test"}
+request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"id\":\"evt\",\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_unknown\"}}}","stripe":"whsec_test"}
+request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"id\":\"evt\",\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_1\"}}}","stripe":"whsec_test"}
+# The same event twice, and a late one
+request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"id\":\"evt\",\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_1\"}}}","stripe":"whsec_test"}
+request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"id\":\"evt\",\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_2\"}}}","stripe":"whsec_test","age":200}
+request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"id\":\"evt\",\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_void\"}}}","stripe":"whsec_test"}
+request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"id\":\"evt\",\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_403\"}}}","stripe":"whsec_test"}
+request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"id\":\"evt\",\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_nochannel\"}}}","stripe":"whsec_test"}
+# Five deliveries of one event at the same moment
+request POST http://127.0.0.1:8471/webhook/stripe {"body":"{\"type\":\"checkout.session.completed\",\"data\":{\"object\":{\"id\":\"cs_old\"}}}","stripe":"whsec_test","times":5}
+# Coinbase signatures
+request POST http://127.0.0.1:8471/webhook/coinbase {"body":"{\"event\":{\"type\":\"charge:confirmed\",\"data\":{\"id\":\"ch_1\"}}}"}
+request POST http://127.0.0.1:8471/webhook/coinbase {"body":"{\"event\":{\"type\":\"charge:confirmed\",\"data\":{\"id\":\"ch_1\"}}}","coinbase":"wrong"}
+request POST http://127.0.0.1:8471/webhook/coinbase {"body":"{\"event\":{\"type\":\"charge:pending\",\"data\":{\"id\":\"ch_1\"}}}","coinbase":"shared_test"}
+request POST http://127.0.0.1:8471/webhook/coinbase {"body":"{\"event\":{\"type\":\"charge:confirmed\",\"data\":{\"id\":\"ch_1\"}}}","coinbase":"shared_test"}
+request POST http://127.0.0.1:8471/webhook/coinbase {"body":"{\"event\":{\"type\":\"charge:confirmed\",\"data\":{\"id\":\"ch_1\"}}}","coinbase":"shared_test"}
+# PayPal
+answer POST api-m.sandbox.paypal.com/v1/oauth2/token 200 {"access_token":"A1","expires_in":3600}
+answer POST api-m.sandbox.paypal.com/v2/invoicing/invoices 201 {"rel":"self","href":"https://api-m.sandbox.paypal.com/v2/invoicing/invoices/INV2-AAAA/","method":"GET"}
+answer POST api-m.sandbox.paypal.com/v2/invoicing/invoices/INV2-AAAA/send 200 {"links":[{"rel":"self","href":"x"},{"rel":"payer-view","href":"https://www.sandbox.paypal.com/invoice/p/#AAAA"}]}
+answer GET api-m.sandbox.paypal.com/v2/invoicing/invoices/INV2-P1 200 {"status":"PAID"}
+request POST http://127.0.0.1:8471/ipn/paypal {"body":"{\"event_type\":\"INVOICING.INVOICE.CREATED\",\"resource\":{\"id\":\"INV2-P1\"}}"}
+request POST http://127.0.0.1:8471/ipn/paypal {"body":"{\"event_type\":\"INVOICING.INVOICE.PAID\",\"resource\":{\"id\":\"INV2-P1\"}}"}
+request POST http://127.0.0.1:8471/ipn/paypal {"body":"{\"event_type\":\"INVOICING.INVOICE.PAID\",\"resource\":{\"id\":\"INV2-P1\"}}"}
+slash invoice.list
+slash invoice.cancel {"client":{"user":"200000000000000007"},"number":1}
