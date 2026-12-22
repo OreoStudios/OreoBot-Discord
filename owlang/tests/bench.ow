@@ -1,0 +1,102 @@
+import "@owcord/native/testing/MockDiscord.ow"
+
+# Puts the same load on any bot that run.sh can play: bench.sh starts it.
+# bench <pid file> <rounds> [drop]   prints one JSON line per measurement; "drop"
+# cuts the gateway connection after each round, to see whether the bot always comes back
+global bench_pid string: ""
+
+fn bench_proc(name string) -> string:
+  return: file_text("/proc/" + bench_pid + "/" + name, 0)
+
+fn bench_memory() -> int:
+  set found: regex_find("VmRSS:\\s+(\\d+)", bench_proc("status"), 1)
+  return: text_to_int(json_as_text(json_item(json_item(found, 0), 1)))
+
+# Processor time in milliseconds, from ticks of 10 ms.
+fn bench_cpu() -> int:
+  set fields: text_split(regex_replace("^.*\\) ", bench_proc("stat"), ""), " ")
+  return: (text_to_int(json_as_text(json_item(fields, 11))) + text_to_int(json_as_text(json_item(fields, 12)))) * 10
+
+fn bench_rest(n int, by int) -> int:
+  return: n - n / by * by
+
+fn bench_message(n int, text string) -> int:
+  return: mock_dispatch("MESSAGE_CREATE", "{\"id\":\"71000000000" + text_pad(n, 7) + "\",\"guild_id\":\"300000000000000001\",\"channel_id\":\"400000000000000001\",\"content\":\"" + text + "\",\"timestamp\":\"2024-01-01T00:00:00Z\",\"author\":{\"id\":\"2000000000000" + text_pad(bench_rest(n, 50) + 100, 5) + "\",\"username\":\"someone\",\"discriminator\":\"0\"},\"member\":{\"roles\":[],\"joined_at\":\"2020-01-01T00:00:00Z\"},\"mentions\":[],\"mention_roles\":[],\"attachments\":[],\"embeds\":[]}")
+
+fn bench_command(n int) -> int:
+  return: mock_dispatch("INTERACTION_CREATE", "{\"id\":\"51" + text_pad(n, 16) + "\",\"application_id\":\"100\",\"type\":2,\"token\":\"t" + n + "\",\"version\":1,\"guild_id\":\"300000000000000001\",\"channel_id\":\"400000000000000001\",\"member\":{\"roles\":[],\"permissions\":\"8\",\"joined_at\":\"2020-01-01T00:00:00Z\",\"user\":{\"id\":\"200000000000000001\",\"username\":\"admin\",\"discriminator\":\"0\"}},\"data\":{\"id\":\"1\",\"type\":1,\"name\":\"warnings\",\"options\":[{\"name\":\"user\",\"type\":6,\"value\":\"200000000000000007\"}],\"resolved\":{\"users\":{\"200000000000000007\":{\"id\":\"200000000000000007\",\"username\":\"seven\",\"discriminator\":\"0\"}}}}}")
+
+fn bench_answered() -> int:
+  set n: 0
+  set i: 0
+  while: i < json_size(mock_requests)
+    set n: n + (text_find(json_string(json_item(mock_requests, i), "route"), "/callback", 0) > 0)
+    set i: i + 1
+  return: n
+
+fn bench_report(what string, since float, cpu int, extra string) -> int:
+  print: "{\"what\":\"" + what + "\",\"ms\":" + text_fixed((time_now() - since) * 1000.0, 0) + ",\"cpu_ms\":" + (bench_cpu() - cpu) + ",\"memory_kb\":" + bench_memory() + extra + "}"
+  return: 0
+
+# One command after another: how long each answer takes.
+fn bench_latency(count int) -> int:
+  set times: ""
+  set start: time_now()
+  set cpu: bench_cpu()
+  set n: 0
+  while: n < count
+    call: mock_clear()
+    set sent: time_now()
+    call: bench_command(n)
+    while: bench_answered() == 0 and time_now() < sent + 5.0
+      call: task_sleep(0.2)
+    set times: times + "," + text_fixed((time_now() - sent) * 1000000.0, 0)
+    set n: n + 1
+  # bench.sh sorts them.
+  return: bench_report("latency", start, cpu, ",\"times_us\":[" + text_sub(times, 1, text_size(times) - 1) + "]")
+
+# Chat and commands as fast as the gateway delivers them; done when every command is answered.
+fn bench_burst(name string, messages int, commands int) -> int:
+  call: mock_clear()
+  set start: time_now()
+  set cpu: bench_cpu()
+  set n: 0
+  while: n < messages
+    call: bench_message(n, "hello everyone, see https://github.com/some/page and have a nice day number " + n)
+    if: bench_rest(n, messages / commands) == 0
+      call: bench_command(n)
+    set n: n + 1
+  while: bench_answered() < commands and time_now() < start + 60.0
+    call: task_sleep(5.0)
+  return: bench_report(name, start, cpu, ",\"answered\":" + bench_answered())
+
+main:
+  call: runtime_start()
+  set args: process_args()
+  set mock_port: 8099
+  set mock_interval: 41250
+  set mock_guilds: "[{\"id\":\"300000000000000001\",\"unavailable\":true}]"
+  call: mock_start()
+  set start: time_now()
+  while: mock_socket == native_null() and time_now() < start + 60.0
+    call: task_sleep(2.0)
+  set bench_pid: text_trim(file_text(json_as_text(json_item(args, 1)), 0), "")
+  set connected: time_now() - start
+  call: task_sleep(3000.0)
+  call: bench_report("connected", start, 0, ",\"connect_ms\":" + text_fixed(connected * 1000.0, 0))
+  call: bench_latency(300)
+  set rounds: text_to_int(json_as_text(json_item(args, 2)))
+  set i: 0
+  while: i < rounds
+    call: bench_burst("burst", 5000, 250)
+    if: json_as_text(json_item(args, 3)) == "drop"
+      call: mock_drop(4000)
+      set cut: time_now()
+      while: mock_socket == native_null() and time_now() < cut + 60.0
+        call: task_sleep(5.0)
+    set i: i + 1
+  set start: time_now()
+  set cpu: bench_cpu()
+  call: task_sleep(5000.0)
+  call: bench_report("idle", start, cpu, "")
+  call: process_exit(0)
