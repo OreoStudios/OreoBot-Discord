@@ -1,0 +1,75 @@
+commands
+# The Lavalink backend against a small Lavalink v4.
+answer GET /guilds/300000000000000001 200 {"id":"300000000000000001","name":"Test Server","member_count":3}
+answer GET /guilds/300000000000000001/roles 200 [{"id":"300000000000000001","name":"@everyone"},{"id":"500000000000000010","name":"DJ"}]
+event GUILD_CREATE {"id":"300000000000000001","name":"Test Server","owner_id":"9","member_count":3,"roles":[{"id":"300000000000000001","name":"@everyone","permissions":"0"},{"id":"500000000000000010","name":"DJ","permissions":"0"}],"channels":[{"id":"450000000000000001","type":2,"name":"Music"},{"id":"450000000000000002","type":2,"name":"Other"}],"members":[],"presences":[],"voice_states":[]}
+member {"user":{"id":"200000000000000002","username":"listener","discriminator":"0","avatar":""},"roles":["500000000000000010"],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+event VOICE_STATE_UPDATE {"guild_id":"300000000000000001","channel_id":"450000000000000001","user_id":"200000000000000002","session_id":"u2"}
+
+answer GET lavalink/loadtracks 200 {"loadType":"empty","data":{}}
+slash play {"query":"nothing here"}
+slash play {"query":"  "}
+answer GET lavalink/loadtracks 200 {"loadType":"search","data":[]}
+slash play {"query":"nothing at all"}
+answer GET lavalink/loadtracks 200 {"loadType":"playlist","data":{"info":{"name":"p"},"tracks":[]}}
+slash play {"query":"https://tube.test/list"}
+answer GET lavalink/loadtracks 200 {"loadType":"error","data":{"message":"blocked","severity":"common","cause":"x"}}
+slash play {"query":"HTTPS://tube.test/blocked"}
+answer GET lavalink/loadtracks 200 {"loadType":"surprise","data":{}}
+slash play {"query":"odd"}
+answer GET lavalink/loadtracks 200 {}
+slash play {"query":"no type"}
+answer GET lavalink/loadtracks 500 oops
+slash play {"query":"broken server"}
+answer GET lavalink/loadtracks 200
+slash play {"query":"no body"}
+answer GET lavalink/loadtracks 200 {"loadType":"track","data":{"encoded":"QLONG","info":{"title":"Long","uri":"https://tube.test/l","length":3700000}}}
+slash play {"query":"long & more ünï"}
+
+answer GET lavalink/loadtracks 200 {"loadType":"search","data":[{"encoded":"QAAA","info":{"identifier":"id1","title":"First & song","uri":"https://tube.test/1","length":125999,"isStream":false}},{"encoded":"NO","info":{"title":"no"}}]}
+expect ^LAVALINK PATCH .*"track"
+slash play {"query":"first song"}
+answer GET lavalink/loadtracks 200 {"loadType":"playlist","data":{"info":{"name":"p"},"tracks":[{"encoded":"QBBB","info":{"title":"Second","uri":"https://tube.test/2","length":61000}}]}}
+slash play {"query":"https://tube.test/list"}
+answer GET lavalink/loadtracks 200 {"loadType":"track","data":{"encoded":"QCCC","info":{"title":"Third","uri":"https://tube.test/3","length":999}}}
+slash play {"query":"third"}
+slash play {"query":"one too many"}
+slash queue
+slash nowplaying
+slash volume {"level":70}
+slash pause
+slash pause
+slash resume
+slash resume
+
+# The first song ends, the second is skipped, the third stopped.
+expect ^LAVALINK PATCH .*QBBB
+music lavalink end finished
+wait 3500
+expect ^LAVALINK PATCH .*QCCC
+slash skip
+wait 3500
+slash nowplaying
+expect ^LAVALINK DELETE
+slash stop
+slash nowplaying
+slash volume {"level":30}
+
+# The server refuses the voice connection, then a song: the queue goes on and ends.
+once PATCH lavalink/player 400 {"status":400,"message":"bad voice"}
+expect ^LAVALINK PATCH
+slash play {"query":"third"}
+wait 1000
+slash nowplaying
+once PATCH lavalink/track 400 {"status":400,"message":"bad track"}
+expect ^LAVALINK PATCH .*"track"
+slash play {"query":"third"}
+wait 1000
+slash nowplaying
+
+# Still playing when the bot is shut down.
+expect ^LAVALINK PATCH .*"track"
+slash play {"query":"third"}
+wait 3500
+expect ^GATEWAY 4
+shutdown

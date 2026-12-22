@@ -1,0 +1,12 @@
+DIFFERENT at: start
+  first : 
+  second: LAVALINK PATCH /v4/sessions/lava-1 {"resuming":true,"timeout":60} as= null
+DIFFERENT at: slash play {"query":"first song"}
+  first : VOICE 1 {"data":{"address":"127.0.0.1\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000","mode":"aead_aes256_gcm_rtpsize","port":"any"},"protocol":"udp"} as= null
+  second: VOICE 1 {"data":{"address":"127.0.0.1","mode":"aead_aes256_gcm_rtpsize","port":"any"},"protocol":"udp"} as= null
+DIFFERENT at: slash play {"query":"third"}
+  first : VOICE 1 {"data":{"address":"127.0.0.1\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000","mode":"aead_aes256_gcm_rtpsize","port":"any"},"protocol":"udp"} as= null
+  second: VOICE 1 {"data":{"address":"127.0.0.1","mode":"aead_aes256_gcm_rtpsize","port":"any"},"protocol":"udp"} as= null
+DIFFERENT at: shutdown
+  first : 
+  second: LAVALINK PATCH /v4/sessions/lava-1 {"timeout":60} as= null

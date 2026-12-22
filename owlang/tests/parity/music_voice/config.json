@@ -1,0 +1,6 @@
+{
+  "discord": {"token": "test-token", "guild_id": "300000000000000001"},
+  "permissions": {"admin_roles": [], "moderator_roles": [], "dj_roles": ["DJ"]},
+  "music": {"enabled": true, "backend": "direct", "max_queue_size": 2, "max_song_duration": 0, "default_volume": 50, "direct": {"ytdlp_path": "./yt-dlp", "ffmpeg_path": "ffmpeg"}},
+  "database": {"driver": "sqlite"}
+}

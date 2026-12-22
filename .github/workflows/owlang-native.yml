@@ -7,6 +7,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency: # a newer push to a pull request replaces the run before it
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   native:
     runs-on: ubuntu-latest
@@ -28,7 +31,7 @@ jobs:
         run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git
       - uses: actions/checkout@v4
       - name: Install the build packages
-        run: apt-get install -y --no-install-recommends $(cat owlang/packages.txt) socat openssl procps
+        run: apt-get install -y --no-install-recommends $(cat owlang/packages.txt) socat openssl procps ffmpeg
       - name: Install RabbitMQ and MongoDB for the Minecraft scenarios
         # Debian has the MongoDB client library but no server.
         run: |
@@ -48,7 +51,7 @@ jobs:
       - name: Build the compiler
         run: |
           for try in 1 2 3; do # Maven Central is sometimes unreachable
-            mvn -q -B -ntp -f "$OWLANG/pom.xml" -DskipTests package && exit 0
+            mvn -q -B -U -ntp -f "$OWLANG/pom.xml" -DskipTests package && exit 0
             sleep 20
           done
           exit 1

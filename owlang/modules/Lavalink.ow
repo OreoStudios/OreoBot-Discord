@@ -1,0 +1,362 @@
+import "MusicText.ow"
+
+# Backend "lavalink": a Lavalink v4 server finds and plays the audio. The bot
+# steers it over REST and keeps a WebSocket open, which holds the session.
+
+global lava_socket ptr: native_null()
+global lava_session string: ""
+# Session to take up again after a lost connection, "" when there is none.
+global lava_resume string: ""
+# Counts connections, so a reader knows whether its socket is still the current one.
+global lava_turn int: 0
+global lava_busy int: 0
+# guild -> {session, token, endpoint}: what Lavalink needs to speak for the bot
+global lava_voices ptr: native_null()
+
+fn lava_url(scheme string) -> string:
+  if: cfg_flag("music.lavalink.secure")
+    set scheme: scheme + "s"
+  return: scheme + "://" + cfg_text("music.lavalink.host") + ":" + cfg_int("music.lavalink.port")
+
+fn lava_request(method string, path string, body ptr, timeout_ms int) -> ptr:
+  set options: json_object()
+  call: json_set_int(options, "timeout_ms", timeout_ms)
+  set headers: "Authorization: " + cfg_text("music.lavalink.password")
+  if: body == native_null()
+    return: http_request(method, lava_url("http") + path, headers, native_null(), options)
+  return: http_request(method, lava_url("http") + path, headers + "\nContent-Type: application/json", blob_text(json_write(body, 0)), options)
+
+fn lava_ok(reply ptr) -> int:
+  return: http_status(reply) >= 200 and http_status(reply) < 300
+
+fn lava_error(reply ptr) -> string:
+  if: http_status(reply) == 0
+    return: http_error(reply)
+  return: http_status(reply) + " " + http_body(reply)
+
+fn lava_player_path(guild string) -> string:
+  return: "/v4/sessions/" + lava_session + "/players/" + guild
+
+# ---- connection ----
+
+# Waits up to 30 seconds for the server. Returns "" or why it cannot be used.
+fn lava_start() -> string:
+  set lava_voices: json_retain(json_object())
+  set where: cfg_text("music.lavalink.host") + ":" + cfg_int("music.lavalink.port")
+  set problem: "stopped"
+  set attempt: 1
+  while: attempt <= 15 and not runtime_stopping()
+    set reply: lava_request("GET", "/version", native_null(), 5000)
+    if: http_status(reply) == 200
+      set problem: ""
+      break
+    set problem: "Lavalink returned status " + lava_error(reply)
+    if: http_status(reply) == 0
+      set problem: http_error(reply)
+    call: log_line("WARN", "waiting for lavalink server " + where + " attempt=" + attempt + ": " + problem)
+    call: task_sleep(2000.0)
+    set attempt: attempt + 1
+  if: problem != ""
+    return: "lavalink backend: cannot reach Lavalink at " + where + " after 30s: " + problem
+  if: not lava_connect()
+    return: "lavalink backend: lavalink websocket connect failed"
+  call: log_line("INFO", "using lavalink backend host=" + cfg_text("music.lavalink.host") + " port=" + cfg_int("music.lavalink.port"))
+  return: ""
+
+# Connects unless another task just did. 1 when there is a session.
+fn lava_connect() -> int:
+  while: lava_busy
+    call: task_sleep(20.0)
+  if: lava_session != ""
+    return: 1
+  set lava_busy: 1
+  set done: lava_open()
+  set lava_busy: 0
+  return: done
+
+fn lava_open() -> int:
+  set headers: "Authorization: " + cfg_text("music.lavalink.password") + "\nUser-Id: " + discord_user_id() + "\nClient-Name: OreoBot2-Go"
+  if: lava_resume != ""
+    set headers: headers + "\nSession-Id: " + lava_resume
+  set socket: ws_connect(lava_url("ws") + "/v4/websocket", headers, 10000)
+  if: socket == native_null()
+    call: log_line("WARN", "lavalink websocket connection failed")
+    return: 0
+  set ready: lava_wait_ready(socket)
+  if: ready == native_null()
+    call: ws_close(socket, 1000)
+    return: 0
+  set lava_socket: socket
+  set lava_session: json_string(ready, "sessionId")
+  set lava_resume: lava_session
+  set lava_turn: lava_turn + 1
+  call: log_line("INFO", "lavalink WS connected sessionId=" + lava_session)
+  call: ow_rt_spawn(native_callback("lava_reader"), "" + lava_turn)
+  if: not json_flag(ready, "resumed")
+    call: lava_keep_session(1)
+  return: 1
+
+fn lava_wait_ready(socket ptr) -> ptr:
+  set until: time_now() + 15.0
+  while: time_now() < until
+    set got: ws_receive(socket, 1000.0)
+    if: got < 0
+      return: native_null()
+    if: got == 1
+      set message: json_parse(ws_text(socket))
+      if: text_lower(json_string(message, "op")) == "ready" and json_string(message, "sessionId") != ""
+        return: message
+  return: native_null()
+
+# With this on, Lavalink plays on for a minute while the connection is down.
+fn lava_keep_session(on int) -> int:
+  set body: json_object()
+  call: json_set_bool(body, "resuming", on)
+  call: json_set_int(body, "timeout", 60)
+  return: lava_ok(lava_request("PATCH", "/v4/sessions/" + lava_session, body, 5000))
+
+# Reads one connection until it ends, then connects again.
+fn lava_reader(unused int) -> int:
+  set turn: text_to_int(task_payload())
+  if: turn != lava_turn
+    return: 0
+  set socket: lava_socket
+  while: true
+    set mark: pool_mark()
+    set got: ws_receive(socket, 5000.0)
+    if: got == 1
+      call: lava_event(json_parse(ws_text(socket)))
+    call: pool_release(mark)
+    if: got < 0
+      break
+  set code: ws_code(socket)
+  if: turn == lava_turn
+    set lava_socket: native_null()
+    set lava_session: ""
+  call: ws_close(socket, 1000)
+  if: turn != lava_turn or runtime_stopping()
+    return: 0
+  call: log_line("WARN", "lavalink WS disconnected code=" + code)
+  set attempt: 1
+  while: attempt <= 10 and not runtime_stopping()
+    call: task_sleep(1000.0 * attempt)
+    if: turn != lava_turn
+      return: 0
+    if: lava_connect()
+      return: 0
+    call: log_line("WARN", "lavalink reconnect attempt failed attempt=" + attempt)
+    set attempt: attempt + 1
+  return: log_line("ERROR", "gave up reconnecting to lavalink after 10 attempts")
+
+# Drops a session that the server no longer knows and starts a new one.
+fn lava_renew() -> int:
+  set old: lava_socket
+  set lava_socket: native_null()
+  set lava_session: ""
+  set lava_resume: ""
+  set lava_turn: lava_turn + 1
+  call: ws_shutdown(old, 1000)
+  return: lava_connect()
+
+fn lava_event(event ptr) -> int:
+  set op: json_string(event, "op")
+  if: op != "event"
+    if: op != "stats" and op != "ready" and op != "playerUpdate"
+      call: log_line("INFO", "lavalink ws op=" + op)
+    return: 0
+  set title: "(unknown)"
+  if: json_get(event, "track") != native_null()
+    set title: json_string(json_get(json_get(event, "track"), "info"), "title")
+  set where: " title=" + title + " guild=" + json_string(event, "guildId")
+  set failure: json_get(event, "exception")
+  switch: json_string(event, "type")
+    case "TrackStartEvent":
+      return: log_line("INFO", "lavalink track start" + where)
+    case "TrackEndEvent":
+      return: log_line("INFO", "lavalink track end reason=" + json_string(event, "reason") + where)
+    case "TrackExceptionEvent":
+      return: log_line("WARN", "lavalink track exception message=" + first_text(json_string(failure, "message"), "(no details)") + " severity=" + json_string(failure, "severity") + " cause=" + json_string(failure, "cause") + where)
+    case "TrackStuckEvent":
+      return: log_line("WARN", "lavalink track stuck thresholdMs=" + json_string(event, "thresholdMs") + where)
+    case "WebSocketClosedEvent":
+      return: log_line("WARN", "lavalink websocket closed code=" + json_string(event, "code") + " byRemote=" + json_flag(event, "byRemote") + " guild=" + json_string(event, "guildId"))
+    default:
+      return: log_line("INFO", "lavalink event type=" + json_string(event, "type") + " guild=" + json_string(event, "guildId"))
+
+# ---- finding a song ----
+
+# Returns a song, or an object with "error".
+fn lava_resolve(query string) -> ptr:
+  set wanted: text_trim(query, "")
+  if: wanted == ""
+    return: music_problem("empty query")
+  if: not music_is_link(text_lower(wanted))
+    set wanted: "ytsearch:" + wanted
+  set reply: lava_request("GET", "/v4/loadtracks?identifier=" + url_encode(wanted), native_null(), 15000)
+  if: http_status(reply) == 0
+    return: music_problem("lavalink loadtracks: " + http_error(reply))
+  set problem: music_json_problem(http_body(reply))
+  if: problem != ""
+    return: music_problem("lavalink parse: " + problem)
+  set result: json_parse(http_body(reply))
+  set data: json_get(result, "data")
+  switch: json_string(result, "loadType")
+    case "track":
+      return: lava_song(data)
+    case "search":
+      if: json_size(data) == 0
+        return: music_problem("no results found for: " + query)
+      return: lava_song(json_item(data, 0))
+    case "playlist":
+      if: json_size(json_get(data, "tracks")) == 0
+        return: music_problem("empty playlist")
+      return: lava_song(json_item(json_get(data, "tracks"), 0))
+    case "empty":
+      return: music_problem("no results found for: " + query)
+    case "error":
+      return: music_problem("lavalink error loading track")
+    default:
+      return: music_problem("unknown loadType: " + json_string(result, "loadType"))
+
+fn lava_song(track ptr) -> ptr:
+  set info: json_get(track, "info")
+  # Milliseconds: without the last three digits they are seconds.
+  set length: json_string(info, "length")
+  set seconds: "0"
+  if: len(length) > 3
+    set seconds: text_sub(length, 0, len(length) - 3)
+  return: music_song(json_string(info, "title"), json_string(info, "uri"), json_string(track, "encoded"), seconds)
+
+# ---- voice ----
+
+fn lava_voice(guild string) -> ptr:
+  return: child_object(lava_voices, guild)
+
+fn lava_voice_state(guild string, session string) -> int:
+  if: lava_voices == native_null()
+    return: 0
+  return: json_set_text(lava_voice(guild), "session", session)
+
+fn lava_voice_server(guild string, token string, endpoint string) -> int:
+  if: lava_voices == native_null()
+    return: 0
+  call: json_set_text(lava_voice(guild), "token", token)
+  return: json_set_text(lava_voice(guild), "endpoint", endpoint)
+
+fn lava_voice_wait(guild string, seconds float) -> int:
+  set until: time_now() + seconds
+  while: time_now() < until
+    set voice: lava_voice(guild)
+    if: json_string(voice, "session") != "" and json_string(voice, "token") != "" and json_string(voice, "endpoint") != ""
+      return: 1
+    call: task_sleep(50.0)
+  return: 0
+
+fn lava_send_voice(guild string, channel string) -> ptr:
+  set voice: lava_voice(guild)
+  set data: json_object()
+  call: json_set_text(data, "token", json_string(voice, "token"))
+  call: json_set_text(data, "endpoint", json_string(voice, "endpoint"))
+  call: json_set_text(data, "sessionId", json_string(voice, "session"))
+  call: json_set_text(data, "channelId", channel)
+  set body: json_object()
+  call: json_set(body, "voice", data)
+  return: lava_request("PATCH", lava_player_path(guild), body, 12000)
+
+# Lets Lavalink speak for the bot. Returns "" or what went wrong.
+fn lava_hand_over(guild string, channel string) -> string:
+  if: not lava_voice_wait(guild, 8.0)
+    return: "voice not ready (missing token/endpoint/sessionId)"
+  call: log_line("INFO", "lavalink voice info captured endpoint=" + json_string(lava_voice(guild), "endpoint"))
+  set reply: lava_send_voice(guild, channel)
+  if: lava_ok(reply)
+    return: ""
+  set problem: lava_error(reply)
+  if: not contains(problem, "404") and not contains(problem, "Session not found")
+    return: "voice update failed: " + problem
+  call: log_line("WARN", "lavalink session stale, reconnecting WS and retrying voice update")
+  if: not lava_renew()
+    return: "voice update failed (" + problem + ") and reconnect failed"
+  call: lava_voice_wait(guild, 5.0)
+  set reply: lava_send_voice(guild, channel)
+  if: lava_ok(reply)
+    return: ""
+  return: "voice update failed: " + lava_error(reply)
+
+# ---- playing ----
+
+# Plays a song to its end, or until the turn is skipped or stopped.
+fn lava_play(guild string, player ptr, turn int, song ptr) -> int:
+  call: json_set_bool(player, "started", 1)
+  if: not lava_connect()
+    return: log_line("WARN", "lavalink WS session error: no session")
+  set problem: lava_hand_over(guild, json_string(player, "channel"))
+  if: problem != ""
+    return: log_line("WARN", "lavalink voice update error: " + problem)
+  if: lava_session == ""
+    return: log_line("WARN", "lavalink no session after voice update")
+  set body: json_object()
+  call: json_set_text(child_object(body, "track"), "encoded", json_string(song, "stream"))
+  call: json_set_int(body, "volume", json_number(player, "volume"))
+  call: json_set_bool(body, "paused", 0)
+  set reply: lava_request("PATCH", lava_player_path(guild), body, 12000)
+  if: not lava_ok(reply)
+    return: log_line("WARN", "lavalink player start failed: " + lava_error(reply))
+  call: log_line("INFO", "lavalink track started title=" + json_string(song, "title") + " session=" + lava_session + " guild=" + guild)
+  call: task_sleep(3000.0)
+  while: true
+    set mark: pool_mark()
+    call: task_sleep(2000.0)
+    if: music_stopped(player, turn)
+      # A newer song may already use the player.
+      if: lava_session != "" and json_number(player, "turn") == turn
+        call: lava_request("DELETE", lava_player_path(guild), native_null(), 6000)
+      return: 0
+    if: not lava_playing(guild, player, turn)
+      return: 0
+    call: pool_release(mark)
+  return: 0
+
+fn lava_playing(guild string, player ptr, turn int) -> int:
+  # While the connection is down the server plays on, as long as the session can be resumed.
+  set until: time_now() + 60.0
+  while: lava_session == "" and time_now() < until and not music_stopped(player, turn)
+    call: task_sleep(100.0)
+  if: lava_session == ""
+    call: log_line("WARN", "lavalink lost session during playback")
+    return: 0
+  set reply: lava_request("GET", lava_player_path(guild), native_null(), 6000)
+  if: http_status(reply) == 0
+    # The socket notices a dead server; one slow answer does not end a song.
+    set failures: json_number(player, "failures") + 1
+    call: json_set_int(player, "failures", failures)
+    call: log_line("WARN", "lavalink isPlaying error: " + http_error(reply))
+    return: failures < 3
+  call: json_set_int(player, "failures", 0)
+  if: http_status(reply) == 404
+    call: log_line("WARN", "lavalink player not found guild=" + guild)
+    return: 0
+  set state: json_parse(http_body(reply))
+  if: json_get(state, "track") != native_null()
+    return: 1
+  call: log_line("INFO", "lavalink track finished guild=" + guild + " connected=" + json_flag(json_get(state, "state"), "connected"))
+  return: 0
+
+# Changes the player of a guild that has played before: {"volume": 50}, {"paused": true}
+fn lava_change(guild string, player ptr, body ptr) -> int:
+  if: not json_flag(player, "started")
+    return: 0
+  if: not lava_connect()
+    return: 0
+  return: lava_ok(lava_request("PATCH", lava_player_path(guild), body, 6000))
+
+fn lava_stop() -> int:
+  if: lava_session == ""
+    return: 0
+  # Without this Lavalink would play on for a minute.
+  call: lava_keep_session(0)
+  set socket: lava_socket
+  set lava_turn: lava_turn + 1
+  set lava_socket: native_null()
+  set lava_session: ""
+  return: ws_shutdown(socket, 1000)

@@ -9,6 +9,7 @@ import "Roles.ow"
 import "Giveaways.ow"
 import "Github.ow"
 import "Minecraft.ow"
+import "Music.ow"
 
 # Connects Discord events to the features. Each handler below runs as its own
 # task, so a slow request never holds up the next event.
@@ -26,6 +27,7 @@ fn bot_commands() -> ptr:
   call: protection_commands(commands)
   call: verify_commands(commands)
   call: minecraft_commands(commands)
+  call: music_commands(commands)
   call: github_commands(commands)
   call: custom_commands(commands)
   return: commands
@@ -36,7 +38,7 @@ fn bot_slash(event ptr) -> int:
   set name: json_string(json_get(event, "data"), "name")
   if: moderation_slash(name, event) or tickets_slash(name, event) or commissions_slash(name, event) or giveaways_slash(name, event)
     return: 1
-  if: minecraft_slash(name, event) or roles_slash(name, event) or protection_slash(name, event) or github_slash(name, event)
+  if: minecraft_slash(name, event) or music_slash(name, event) or roles_slash(name, event) or protection_slash(name, event) or github_slash(name, event)
     return: 1
   switch: name
     case "say":
@@ -144,6 +146,12 @@ fn on_ban(unused int) -> int:
 fn on_unban(unused int) -> int:
   return: minecraft_ban(discord_event(), 0)
 
+fn on_voice_state(unused int) -> int:
+  return: music_voice_state(discord_event())
+
+fn on_voice_server(unused int) -> int:
+  return: music_voice_server(discord_event())
+
 # Call once, after the configuration and storage are loaded and before the
 # gateway connects.
 fn bot_register() -> int:
@@ -160,16 +168,20 @@ fn bot_register() -> int:
   call: ow_rt_on("GUILD_CREATE", native_callback("on_guild"))
   call: ow_rt_on("INVITE_CREATE", native_callback("on_invite"))
   call: ow_rt_on("INVITE_DELETE", native_callback("on_invite"))
+  call: ow_rt_on("VOICE_STATE_UPDATE", native_callback("on_voice_state"))
+  call: ow_rt_on("VOICE_SERVER_UPDATE", native_callback("on_voice_server"))
   return: 0
 
 # Work that needs the gateway: restored timers, pollers, web servers.
 fn bot_online() -> int:
   call: giveaways_online()
   call: minecraft_online()
+  call: music_online()
   call: payments_online()
   return: github_online()
 
 fn bot_offline() -> int:
+  call: music_offline()
   call: minecraft_offline()
   call: payments_offline()
   return: github_offline()

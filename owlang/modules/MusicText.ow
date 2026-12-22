@@ -1,0 +1,58 @@
+import "Common.ow"
+
+# Small helpers shared by the music backends.
+
+fn music_problem(text string) -> ptr:
+  set out: json_object()
+  call: json_set_text(out, "error", text)
+  return: out
+
+# seconds: whole seconds as text, because endless streams report 64-bit lengths.
+fn music_song(title string, url string, stream string, seconds string) -> ptr:
+  set song: json_object()
+  call: json_set_text(song, "title", title)
+  call: json_set_text(song, "url", url)
+  call: json_set_text(song, "stream", stream)
+  call: json_set_text(song, "seconds", seconds)
+  return: song
+
+# "61:01" for 3661. Long division, since the number may not fit an int.
+fn music_duration(seconds string) -> string:
+  if: seconds == "" or starts_with(seconds, "-") or not regex_test("[1-9]", seconds)
+    return: "0:00"
+  set minutes: ""
+  set left: 0
+  set i: 0
+  while: i < len(seconds)
+    set left: left * 10 + text_to_int(text_sub(seconds, i, 1))
+    if: minutes != "" or left >= 60
+      set minutes: minutes + left / 60
+    set left: mod(left, 60)
+    set i: i + 1
+  return: first_text(minutes, "0") + ":" + text_pad(left, 2)
+
+fn music_longer(seconds string, limit int) -> int:
+  if: starts_with(seconds, "-")
+    return: 0
+  return: len(seconds) > 9 or text_to_int(seconds) > limit
+
+# Why a text is not one JSON value, in the words users of the Go bot know. "" when it is.
+fn music_json_problem(text string) -> string:
+  if: json_parse(text) != native_null()
+    return: ""
+  set body: text_trim(text, "")
+  if: body == ""
+    return: "unexpected end of JSON input"
+  set line: json_as_text(json_item(text_split(body, "\n"), 0))
+  if: line != body and json_parse(line) != native_null()
+    return: "invalid character '" + text_sub_runes(text_trim(text_sub(body, len(line), -1), ""), 0, 1) + "' after top-level value"
+  if: regex_test("^[\\[{\"0-9tfn-]", body)
+    return: "unexpected end of JSON input"
+  return: "invalid character '" + text_sub_runes(body, 0, 1) + "' looking for beginning of value"
+
+fn music_is_link(text string) -> int:
+  return: starts_with(text, "http://") or starts_with(text, "https://")
+
+# 1 once this turn of a guild's player was skipped or stopped.
+fn music_stopped(player ptr, turn int) -> int:
+  return: json_number(player, "stopped") >= turn or runtime_stopping()
