@@ -8,14 +8,24 @@ fn stripe_headers() -> string:
 fn stripe_pair(name string, value string) -> string:
   return: url_encode(name) + "=" + url_encode(value)
 
+# The amount in the unit Stripe expects (docs.stripe.com/currencies): cents, or
+# whole units for a currency without them. ISK and UGX have none either, but
+# Stripe still wants two zeros. As in Go cents are cut, not rounded.
+fn stripe_amount(total float, currency string) -> string:
+  if: list_has(text_split("BIF CLP DJF GNF JPY KMF KRW MGA PYG RWF VND VUV XAF XOF XPF", " "), text_upper(currency))
+    return: text_fixed(total, 0)
+  if: list_has(text_split("ISK UGX", " "), text_upper(currency))
+    return: text_fixed(total, 0) + "00"
+  return: gateway_whole(total * 100.0)
+
 # Returns {id, url} or {error}.
 fn stripe_create(invoice ptr) -> ptr:
-  # As in Go the cents are cut, not rounded, for every currency.
-  set cents: gateway_whole(gateway_total(invoice, cfg_float("payment.stripe.handling_fee")) * 100.0)
+  set currency: gateway_currency(invoice, "stripe")
+  set amount: stripe_amount(gateway_total(invoice, cfg_float("payment.stripe.handling_fee")), currency)
   set form: stripe_pair("cancel_url", first_text(cfg_text("payment.stripe.cancel_url"), "https://example.com/payment/cancel"))
-  set form: form + "&" + stripe_pair("line_items[0][price_data][currency]", text_lower(gateway_currency(invoice, "stripe")))
+  set form: form + "&" + stripe_pair("line_items[0][price_data][currency]", text_lower(currency))
   set form: form + "&" + stripe_pair("line_items[0][price_data][product_data][name]", json_string(invoice, "description"))
-  set form: form + "&" + stripe_pair("line_items[0][price_data][unit_amount]", cents)
+  set form: form + "&" + stripe_pair("line_items[0][price_data][unit_amount]", amount)
   set form: form + "&" + stripe_pair("line_items[0][quantity]", "1")
   set form: form + "&" + stripe_pair("metadata[client_discord_id]", json_string(invoice, "client_id"))
   set form: form + "&" + stripe_pair("metadata[invoice_id]", invoice_tag(json_number(invoice, "number")))

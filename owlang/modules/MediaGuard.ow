@@ -1,0 +1,138 @@
+import "MusicText.ow"
+
+# Members choose what yt-dlp and ffmpeg open. Both connect through this proxy on
+# the loopback interface, which looks a name up once, refuses addresses inside
+# the bot's network and connects to exactly the address it checked. Redirects and
+# playlists come through here as well.
+# "music.direct.allowed_hosts" lists exceptions: "radio.lan" or "10.0.0.5:8000".
+
+global media_listener ptr: native_null()
+
+fn media_guard_start() -> int:
+  if: media_listener != native_null()
+    return: 1
+  set media_listener: tcp_listen("127.0.0.1", 0)
+  if: media_listener == native_null()
+    return: 0
+  return: ow_rt_spawn(native_callback("media_guard_task"), "") == 0
+
+# Starts a program that reaches the network through the proxy only.
+fn media_spawn(arguments ptr) -> ptr:
+  set proxy: "http://127.0.0.1:" + sock_port(media_listener)
+  set argv: text_split("env|-u|no_proxy|-u|NO_PROXY|http_proxy=" + proxy + "|https_proxy=" + proxy, "|")
+  return: proc_spawn(list_join(argv, arguments), 0, 2)
+
+# 1 for an address of the public internet.
+fn media_public(address string) -> int:
+  if: regex_test("^\\d+\\.\\d+\\.\\d+\\.\\d+$", address)
+    if: regex_test("^(0|10|127|22[4-9]|2[3-5]\\d)\\.|^100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\.|^169\\.254\\.|^172\\.(1[6-9]|2\\d|3[01])\\.", address)
+      return: 0
+    return: not regex_test("^192\\.(0\\.0|0\\.2|88\\.99|168)\\.|^198\\.(1[89]|51\\.100)\\.|^203\\.0\\.113\\.", address)
+  # Global IPv6 only, without the ranges that carry an IPv4 address inside.
+  return: regex_test("^[23][0-9a-f]{3}:", address) and not regex_test("^2001:(:|1?[0-9a-f]{1,2}:|db8:)|^2002:", address)
+
+fn media_allowed(host string, port int) -> int:
+  set hosts: cfg("music.direct.allowed_hosts")
+  return: list_has(hosts, host) or list_has(hosts, host + ":" + port)
+
+# The addresses of a host that music may use.
+fn media_addresses(host string, port int) -> ptr:
+  set found: json_array()
+  set known: text_split(net_lookup(host), "\n")
+  set i: 0
+  while: i < json_size(known)
+    set address: json_as_text(json_item(known, i))
+    if: address != "" and (media_public(address) or media_allowed(host, port))
+      call: json_push_text(found, address)
+    set i: i + 1
+  return: found
+
+fn media_host(authority string) -> string:
+  return: text_lower(regex_replace("^\\[|\\]$", regex_replace(":\\d+$", authority, ""), ""))
+
+fn media_port(authority string, usual int) -> int:
+  set digits: match_group(":(\\d{1,5})$", authority, 1)
+  if: digits == ""
+    return: usual
+  return: text_to_int(digits)
+
+# 1 for a link into the bot's own network, to tell the member at once.
+fn media_inside(link string) -> int:
+  set authority: match_group("^https?://(?:[^/?#@]*@)?([^/?#]+)", link, 1)
+  set usual: 80
+  if: starts_with(link, "https:")
+    set usual: 443
+  set host: media_host(authority)
+  return: net_lookup(host) != "" and json_size(media_addresses(host, media_port(authority, usual))) == 0
+
+# ---- the proxy ----
+
+# Whoever takes a connection starts the next listener first.
+fn media_guard_task(unused int) -> int:
+  while: not runtime_stopping()
+    set client: tcp_accept(media_listener, 500.0)
+    if: client == native_null()
+      call: task_sleep(5.0)
+    else:
+      set heir: ow_rt_spawn(native_callback("media_guard_task"), "")
+      call: media_serve(client)
+      call: sock_close(client)
+      if: heir == 0
+        return: 0
+  return: 0
+
+fn media_refuse(client ptr, status string) -> int:
+  return: sock_send(client, blob_text("HTTP/1.1 " + status + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))
+
+fn media_serve(client ptr) -> int:
+  set data: blob_new()
+  set stop: -1
+  while: stop < 0
+    set part: sock_receive(client, 16384, 0, 15000.0)
+    if: part == native_null() or blob_size(data) > 65536
+      return: 0
+    call: blob_append(data, part)
+    set stop: text_find(blob_as_text(data), "\r\n\r\n", 0)
+  set head: text_sub(blob_as_text(data), 0, stop)
+  # "CONNECT host:443" for https, "GET http://host/path" for http.
+  set tunnel: match_group("^CONNECT (\\S+:\\d+) HTTP/1\\.[01]", head, 1)
+  set authority: first_text(tunnel, match_group("^[A-Z]+ (?i:http)://(?:[^/?#@\\s]*@)?([^/?#\\s]+)\\S* HTTP/1\\.[01]", head, 1))
+  if: authority == ""
+    return: media_refuse(client, "400 Bad Request")
+  set host: media_host(authority)
+  set port: media_port(authority, 80)
+  set addresses: media_addresses(host, port)
+  if: json_size(addresses) == 0
+    if: net_lookup(host) == ""
+      return: media_refuse(client, "502 Unknown Host")
+    call: log_line("WARN", "music may not open " + host + ":" + port + ": it is inside the bot's network (see music.direct.allowed_hosts)")
+    return: media_refuse(client, "403 Forbidden")
+  set server: native_null()
+  set i: 0
+  while: i < json_size(addresses) and server == native_null()
+    set server: tcp_connect(json_as_text(json_item(addresses, i)), port, 5000)
+    set i: i + 1
+  if: server == native_null()
+    return: media_refuse(client, "502 Bad Gateway")
+  if: tunnel != ""
+    call: sock_send(client, blob_text("HTTP/1.1 200 Connection established\r\n\r\n"))
+  else:
+    call: sock_send(server, blob_text(media_request(head)))
+  # What came after the head, such as the body of a POST.
+  call: sock_send(server, blob_slice(data, stop + 4, blob_size(data) - stop - 4))
+  call: sock_relay(client, server, 600000.0)
+  return: sock_close(server)
+
+# The request as the server itself expects it. One per connection: the next one
+# may be for another host.
+fn media_request(head string) -> string:
+  set lines: text_split(head, "\r\n")
+  set first: regex_replace("^([A-Z]+) (?i:http)://[^/?#\\s]+", json_as_text(json_item(lines, 0)), "$1 ")
+  set out: regex_replace("^([A-Z]+) (?!/)", first, "$1 /") + "\r\n"
+  set i: 1
+  while: i < json_size(lines)
+    set line: json_as_text(json_item(lines, i))
+    if: not regex_test("^(?i:connection|keep-alive|proxy-[a-z-]+):", line)
+      set out: out + line + "\r\n"
+    set i: i + 1
+  return: out + "Connection: close\r\n\r\n"

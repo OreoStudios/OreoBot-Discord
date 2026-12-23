@@ -1,0 +1,26 @@
+# Here the bots differ ON PURPOSE. In the Go bot everyone in a commission channel
+# can issue an invoice, Stripe charges 100 times too much in currencies without
+# cents, and without a webhook secret anybody can post GitHub notifications.
+answer GET /users/200000000000000007 200 {"id":"200000000000000007","username":"client","discriminator":"0","avatar":""}
+answer POST api.stripe.com/v1/checkout/sessions 200 {"id":"cs_test_1","url":"https://checkout.stripe.com/c/pay/cs_test_1"}
+scrub [A-Z][a-z]{2} \d+, \d{4}
+
+# The client and a member with another role: button and form.
+member {"user": {"id": "200000000000000007", "username": "client", "discriminator": "0", "avatar": ""}, "roles": [], "permissions": "0", "joined_at": "2024-01-01T00:00:00Z"}
+button commission_invoice_btn:400000000000000005
+modal commission_invoice_modal:400000000000000005 {"amount":"1","currency":"eur","description":"by the client","note":""}
+member {"user": {"id": "200000000000000009", "username": "other", "discriminator": "0", "avatar": ""}, "roles": ["500000000000000099"], "permissions": "1024", "joined_at": "2024-01-01T00:00:00Z"}
+button commission_invoice_btn:400000000000000005
+modal commission_invoice_modal:400000000000000005 {"amount":"1","currency":"eur","description":"by a stranger","note":""}
+# The commission staff and an administrator.
+member {"user": {"id": "200000000000000010", "username": "staff", "discriminator": "0", "avatar": ""}, "roles": ["500000000000000020"], "permissions": "0", "joined_at": "2024-01-01T00:00:00Z"}
+button commission_invoice_btn:400000000000000005
+modal commission_invoice_modal:400000000000000005 {"amount":"20","currency":"eur","description":"by the staff","note":""}
+member {"user": {"id": "200000000000000001", "username": "admin", "discriminator": "0", "avatar": ""}, "roles": [], "permissions": "8", "joined_at": "2024-01-01T00:00:00Z"}
+modal commission_invoice_modal:400000000000000005 {"amount":"5000","currency":"jpy","description":"yen","note":""}
+modal commission_invoice_modal:400000000000000005 {"amount":"5000","currency":"isk","description":"krona","note":""}
+modal commission_invoice_modal:400000000000000005 {"amount":"5000","currency":"huf","description":"forint","note":""}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":1500.0,"description":"won","currency":"krw"}
+
+# A delivery nobody signed.
+request POST http://127.0.0.1:8181/github/webhook {"headers": "X-GitHub-Event: push", "body": "{\"repository\":{\"full_name\":\"Owner/Repo\",\"html_url\":\"https://github.com/Owner/Repo\"},\"sender\":{\"login\":\"octo\"},\"ref\":\"refs/heads/main\",\"commits\":[{\"id\":\"1000000000000000000000000000000000000000\",\"message\":\"forged\",\"url\":\"https://phishing.example\"}]}"}

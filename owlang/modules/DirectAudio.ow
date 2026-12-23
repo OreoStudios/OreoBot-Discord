@@ -1,4 +1,4 @@
-import "MusicText.ow"
+import "MediaGuard.ow"
 import "@owcord/native/DiscordVoice.ow"
 
 # Backend "direct": yt-dlp finds the audio, ffmpeg encodes it and the bot
@@ -12,6 +12,8 @@ fn direct_start() -> string:
     return: "direct backend: yt-dlp not found at \"" + downloader + "\""
   if: program_find(encoder) == ""
     return: "direct backend: ffmpeg not found at \"" + encoder + "\""
+  if: not media_guard_start()
+    return: "direct backend: cannot open a local port for its network filter"
   call: log_line("INFO", "using direct backend ytdlp=" + downloader + " ffmpeg=" + encoder)
   return: ""
 
@@ -22,6 +24,8 @@ fn direct_resolve(query string) -> ptr:
   set query: text_trim(query, "")
   if: query == ""
     return: music_problem("empty query")
+  if: media_inside(match_group("https?://\\S+$", query, 0))
+    return: music_problem("this address is inside the bot's own network")
   if: music_is_link(query) and direct_is_audio(query)
     return: music_song(direct_title(query), query, query, "0")
   set provider: match_group("(?i)^(yt|sc|bc):", query, 1)
@@ -70,13 +74,13 @@ fn direct_push_words(list ptr, words string) -> int:
 fn direct_lookup(query string) -> ptr:
   set argv: json_array()
   call: json_push_text(argv, cfg_text("music.direct.ytdlp_path"))
-  call: direct_push_words(argv, "--no-playlist --dump-json --no-warnings --no-check-certificates")
+  call: direct_push_words(argv, "--no-playlist --dump-json --no-warnings --no-check-certificates --proxy http://127.0.0.1:" + sock_port(media_listener))
   if: starts_with(query, "scsearch") or contains(query, "soundcloud.com")
     call: direct_push_words(argv, "-f http_mp3_128/http_mp3_64/bestaudio/best")
   else:
     call: direct_push_words(argv, "-f bestaudio/best --format-sort proto:https,ext:m4a:mp3:opus:ogg,aext:m4a:mp3:opus:ogg,acodec:opus:aac --extractor-args youtube:player_client=android --extractor-args youtube:player_skip=webpage,configs,js")
   call: json_push_text(argv, query)
-  set proc: proc_spawn(argv, 0, 2)
+  set proc: media_spawn(argv)
   if: proc == native_null()
     return: music_problem("yt-dlp failed: fork/exec " + cfg_text("music.direct.ytdlp_path") + ": no such file or directory")
   set output: direct_read_all(proc, 120.0)
@@ -163,10 +167,10 @@ fn direct_wait_voice(guild string, player ptr, turn int) -> int:
 fn direct_encoder(stream string, volume int) -> ptr:
   set argv: json_array()
   call: json_push_text(argv, cfg_text("music.direct.ffmpeg_path"))
-  call: direct_push_words(argv, "-loglevel error -rw_timeout 15000000 -reconnect 1 -reconnect_streamed 1 -reconnect_at_eof 1 -reconnect_delay_max 5 -i")
+  call: direct_push_words(argv, "-loglevel error -rw_timeout 15000000 -reconnect 1 -reconnect_streamed 1 -reconnect_at_eof 1 -reconnect_delay_max 5 -protocol_whitelist http,https,httpproxy,tls,tcp,crypto,data -i")
   call: json_push_text(argv, stream)
   call: direct_push_words(argv, "-ar 48000 -ac 2 -af volume=" + text_fixed(volume / 100.0, 2) + " -c:a libopus -b:a 96K -vbr on -frame_duration 20 -application audio -vn -f ogg pipe:1")
-  return: proc_spawn(argv, 0, 2)
+  return: media_spawn(argv)
 
 # Keeps about two seconds of audio ready. The voice thread does the pacing.
 fn direct_pump(guild string, player ptr, turn int, proc ptr) -> int:

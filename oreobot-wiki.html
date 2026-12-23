@@ -579,7 +579,8 @@ docker build --target file -o . -f owlang/Dockerfile .</pre>
   "default_volume": 50,
   "direct": {
     "ytdlp_path": "./yt-dlp",
-    "ffmpeg_path": "ffmpeg"
+    "ffmpeg_path": "ffmpeg",
+    "allowed_hosts": []            // hosts of your own network music may open, e.g. "radio.lan"
   },
   "lavalink": {
     "host": "localhost",

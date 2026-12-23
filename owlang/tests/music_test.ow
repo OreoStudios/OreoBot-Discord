@@ -13,8 +13,75 @@ fn same(actual string, expected string) -> int:
 fn problem(query string) -> string:
   return: json_string(direct_resolve(query), "error")
 
+# A web server inside the network, and the proxy in front of it.
+global web ptr: native_null()
+
+fn web_task(unused int) -> int:
+  while: not runtime_stopping()
+    set request: http_next(web, 100.0)
+    if: request != native_null()
+      call: request_reply_text(request, 200, "text/plain", request_method(request) + " " + request_path(request) + "?" + request_query(request) + " " + request_header(request, "Host") + request_header(request, "Proxy-Secret") + " " + blob_as_text(request_body(request)))
+  return: 0
+
+# The first line and the body the proxy answers to these bytes.
+fn through(bytes string) -> string:
+  set client: tcp_connect("127.0.0.1", sock_port(media_listener), 1000)
+  call: sock_send(client, blob_text(bytes))
+  set answer: blob_new()
+  set part: sock_receive(client, 65536, 0, 3000.0)
+  while: part != native_null()
+    call: blob_append(answer, part)
+    set part: sock_receive(client, 65536, 0, 3000.0)
+  call: sock_close(client)
+  set text: blob_as_text(answer)
+  return: match_group("^HTTP/1\\.1 ([^\r\n]*)", text, 1) + "|" + match_group("(?s)^.*?\r\n\r\n(.*)$", text, 1)
+
+fn test_addresses() -> int:
+  set inside: text_split("0.0.0.0 10.1.2.3 100.64.0.1 100.127.9.9 127.0.0.1 127.9.9.9 169.254.169.254 172.16.0.1 172.31.255.1 192.0.0.8 192.0.2.1 192.168.1.1 198.18.0.1 198.19.0.1 198.51.100.1 203.0.113.9 224.0.0.1 239.1.1.1 240.0.0.1 255.255.255.255 :: ::1 ::ffff:127.0.0.1 ::ffff:8.8.8.8 64:ff9b::a00:1 fe80::1 fe80::1%eth0 fc00::1 fd12:3456::1 ff02::1 2001::1 2001:0:1::1 2001:10::1 2001:db8::1 2002:a00:1::1 localhost", " ")
+  set i: 0
+  while: i < json_size(inside)
+    call: same(json_as_text(json_item(inside, i)) + " " + media_public(json_as_text(json_item(inside, i))), json_as_text(json_item(inside, i)) + " 0")
+    set i: i + 1
+  set outside: text_split("1.1.1.1 8.8.8.8 11.0.0.1 100.63.0.1 100.128.0.1 126.0.0.1 128.0.0.1 169.253.0.1 172.15.0.1 172.32.0.1 192.0.1.1 192.167.0.1 192.169.0.1 198.17.0.1 198.20.0.1 203.0.112.1 223.255.255.1 2001:4860:4860::8888 2a00:1450:4007::200e 2606:4700::1111 2001:200::1", " ")
+  set i: 0
+  while: i < json_size(outside)
+    call: same(json_as_text(json_item(outside, i)) + " " + media_public(json_as_text(json_item(outside, i))), json_as_text(json_item(outside, i)) + " 1")
+    set i: i + 1
+  call: same(media_host("Radio.LAN:80") + " " + media_host("[::1]:80") + " " + media_host("[::1]") + " " + media_port("a:81", 80) + media_port("[::1]", 443), "radio.lan ::1 ::1 81443")
+  # Every spelling of an inside address.
+  set links: text_split("http://127.0.0.1/a.mp3 http://localhost:99/ https://[::1]/a.mp3 http://2130706433/a.mp3 http://0x7f.1/a.mp3 http://0177.0.0.1/ http://user:pass@127.0.0.1/ http://127.0.0.1?a.mp3 http://[::ffff:10.0.0.1]/", " ")
+  set i: 0
+  while: i < json_size(links)
+    call: same(json_as_text(json_item(links, i)) + " " + problem(json_as_text(json_item(links, i))), json_as_text(json_item(links, i)) + " this address is inside the bot's own network")
+    set i: i + 1
+  call: same(problem("bc: http://10.0.0.1/track"), "this address is inside the bot's own network")
+  return: same("" + media_inside("https://1.1.1.1/a.mp3") + media_inside("http://no-such-host.invalid/a.mp3"), "00")
+
+fn test_proxy() -> int:
+  set web: http_listen("127.0.0.1", 0, 1048576)
+  call: ow_rt_spawn(native_callback("web_task"), "")
+  set here: "127.0.0.1:" + http_listen_port(web)
+  set get: "GET http://" + here + "/a%20b?c=d HTTP/1.1\r\nHost: " + here + "\r\nProxy-Secret: x\r\nProxy-Connection: Keep-Alive\r\nConnection: keep-alive\r\n\r\n"
+  set tunnel: "CONNECT " + here + " HTTP/1.1\r\nHost: " + here + "\r\n\r\n"
+  call: same(through(get), "403 Forbidden|")
+  call: same(through(tunnel), "403 Forbidden|")
+  call: same(through("CONNECT localhost:" + http_listen_port(web) + " HTTP/1.1\r\n\r\n"), "403 Forbidden|")
+  call: same(through("CONNECT no-such-host.invalid:443 HTTP/1.1\r\n\r\n"), "502 Unknown Host|")
+  call: same(through("GET /plain HTTP/1.1\r\n\r\n") + through("GET ftp://a.test/ HTTP/1.1\r\n\r\n"), "400 Bad Request|400 Bad Request|")
+  call: cfg_set("music.direct.allowed_hosts", json_parse("[\"" + here + "\", \"127.0.0.1:1\"]"))
+  call: same(through(get), "200 OK|GET /a%20b?c=d " + here + " ")
+  call: same(through("POST http://" + here + "/p HTTP/1.1\r\nHost: h\r\nContent-Length: 4\r\n\r\nbody"), "200 OK|POST /p? h body")
+  call: same(match_group("^(.*?)\\|HTTP/1.1 200", through(tunnel + "GET /t HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n"), 1), "200 Connection established")
+  call: same(through("CONNECT 127.0.0.1:1 HTTP/1.1\r\n\r\n"), "502 Bad Gateway|")
+  call: same("" + media_inside("http://" + here + "/a.mp3") + media_inside("http://127.0.0.1:2/a.mp3"), "01")
+  return: same(media_request("GET http://a.test?q HTTP/1.0\r\nHost: a.test\r\nRange: bytes=0-"), "GET /?q HTTP/1.0\r\nHost: a.test\r\nRange: bytes=0-\r\nConnection: close\r\n\r\n")
+
 main:
   call: runtime_start()
+  set config: json_retain(json_object())
+  call: media_guard_start()
+  call: test_addresses()
+  call: test_proxy()
   call: same(music_duration("0") + " " + music_duration("-5") + " " + music_duration(""), "0:00 0:00 0:00")
   call: same(music_duration("9") + " " + music_duration("60") + " " + music_duration("61"), "0:09 1:00 1:01")
   call: same(music_duration("599") + " " + music_duration("3661"), "9:59 61:01")

@@ -28,7 +28,7 @@ that knows all features.
 | Payments | `Invoices`, `Payments`, and the providers `PayPal`, `Stripe` and `Coinbase` on top of `Gateway` |
 | Minecraft | `Minecraft`, `Rcon`, `McLinks`, `ChatBridge` (RabbitMQ), `GameLink` (WebSocket server for OEssentials), `PlayerProfile` (profile pages, also live) |
 | GitHub | `Github` |
-| Music | `Music`, with the backends `DirectAudio` and `Lavalink`; they share `MusicText` |
+| Music | `Music`, with the backends `DirectAudio` and `Lavalink`; they share `MusicText`. `MediaGuard` keeps yt-dlp and ffmpeg out of the bot's network |
 
 A feature imports the base and, where the table says so, its own helpers. Two
 features use another one: commissions use tickets and payments, and moderation

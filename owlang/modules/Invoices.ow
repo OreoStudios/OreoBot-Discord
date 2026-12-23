@@ -98,8 +98,15 @@ fn invoice_create(event ptr) -> int:
   call: json_set_text(draft, "note", discord_option_text(event, "note", ""))
   return: invoice_issue(event, draft, 0)
 
+# The client and the freelancer see the button too; an invoice asks for money in
+# the server's name, so it is for administrators and the commission staff.
+fn invoice_may_issue(event ptr) -> int:
+  return: is_admin(event) or has_role_id(json_get(event, "member"), commission_staff_roles(guild_of(event)))
+
 # The Issue Invoice button of a commission channel.
 fn invoice_open_form(channel string, event ptr) -> int:
+  if: not invoice_may_issue(event)
+    return: respond(event, "❌ Only the commission staff can issue an invoice.", 1)
   set ticket: commission_open_ticket(guild_of(event), channel)
   if: ticket == native_null()
     return: respond(event, "❌ Could not find the commission data for this channel.", 1)
@@ -116,6 +123,8 @@ fn invoice_open_form(channel string, event ptr) -> int:
   return: discord_ok(discord_respond(event, 9, form))
 
 fn invoice_from_form(channel string, event ptr) -> int:
+  if: not invoice_may_issue(event)
+    return: respond(event, "❌ Only the commission staff can issue an invoice.", 1)
   set guild: guild_of(event)
   set ticket: commission_open_ticket(guild, channel)
   if: ticket == native_null()

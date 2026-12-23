@@ -1,0 +1,6 @@
+#!/bin/bash
+# Stands in for yt-dlp: a page whose audio lies inside the bot's network.
+case "${!#}" in
+  ytsearch1:inside) echo '{"title":"Inside","webpage_url":"https://tube.test/inside","url":"http://127.0.0.1:8099/tone","duration":90}';;
+  *) echo "ERROR: unsupported: ${!#}" >&2; exit 1;;
+esac

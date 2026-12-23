@@ -112,7 +112,7 @@ fn github_online() -> int:
     return: log_line("ERROR", "github webhook server stopped: cannot listen on port " + port)
   call: log_line("INFO", "github webhook server listening addr=:" + port)
   if: cfg_text("github.webhook_secret") == ""
-    call: log_line("WARN", "github.webhook_secret is empty: anyone who can reach this port can post notifications")
+    call: log_line("ERROR", "github.webhook_secret is empty: every delivery is refused. Set the same secret here and in the webhook on GitHub")
   return: ow_rt_spawn(native_callback("github_serve_task"), "")
 
 fn github_offline() -> int:
@@ -137,17 +137,19 @@ fn github_request_task(unused int) -> int:
 fn github_refuse(request ptr, status int, reason string) -> int:
   return: request_reply_text(request, status, "text/plain; charset=utf-8", reason + "\n")
 
-# Without a configured secret every request is accepted, as in the Go bot.
+# Without a configured secret nothing proves that a request comes from GitHub.
 fn github_signed(request ptr) -> int:
   set secret: cfg_text("github.webhook_secret")
   if: secret == ""
-    return: 1
+    return: 0
   set wanted: "sha256=" + blob_hex(crypto_hmac("sha256", blob_text(secret), request_body(request)))
   return: crypto_equal(request_header(request, "X-Hub-Signature-256"), wanted)
 
 fn github_request(request ptr) -> int:
   if: request_path(request) != "/github/webhook"
     return: github_refuse(request, 404, "404 page not found")
+  if: cfg_text("github.webhook_secret") == ""
+    return: github_refuse(request, 403, "github.webhook_secret is not configured")
   if: not github_signed(request)
     return: github_refuse(request, 401, "invalid signature")
   set event: request_header(request, "X-GitHub-Event")
