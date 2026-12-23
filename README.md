@@ -11,7 +11,7 @@ It is one native program of about 11 MB: no Java, Go, Python or Node is needed t
 - **Tickets and commissions:** ticket panels and transcripts, commission requests and quotes, invoice workflows, and payment provider integrations.
 - **Payments:** PayPal, Stripe, and Coinbase integrations, with polling or webhook notifications where supported by the provider configuration.
 - **Giveaways:** create and manage giveaways, collect entries, and restore giveaway timers after a restart.
-- **Music:** direct playback or a Lavalink backend, with queue and playback controls.
+- **Music:** direct playback or a Lavalink backend, with a queue, seeking, repeat and sound effects.
 - **Minecraft (optional):** RCON management, Discord-to-Minecraft account linking, and player profiles. With the OEssentials plugin, `/mc profile` has a page for every module and can follow the game live.
 - **GitHub notifications (optional):** subscribe Discord channels to repository activity and releases.
 - **Storage:** SQLite by default, optional MongoDB, and JSON-backed guild state.

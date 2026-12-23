@@ -299,6 +299,8 @@ fn lava_play(guild string, player ptr, turn int, song ptr) -> int:
   call: json_set_text(child_object(body, "track"), "encoded", json_string(song, "stream"))
   call: json_set_int(body, "volume", json_number(player, "volume"))
   call: json_set_bool(body, "paused", 0)
+  if: json_string(player, "effect") != ""
+    call: json_set(body, "filters", music_effect_lavalink(json_string(player, "effect")))
   set reply: lava_request("PATCH", lava_player_path(guild), body, 12000)
   if: not lava_ok(reply)
     return: log_line("WARN", "lavalink player start failed: " + lava_error(reply))
@@ -314,6 +316,7 @@ fn lava_play(guild string, player ptr, turn int, song ptr) -> int:
       return: 0
     if: not lava_playing(guild, player, turn)
       return: 0
+    call: json_set_bool(player, "sounded", 1)
     call: pool_release(mark)
   return: 0
 
@@ -349,6 +352,11 @@ fn lava_change(guild string, player ptr, body ptr) -> int:
   if: not lava_connect()
     return: 0
   return: lava_ok(lava_request("PATCH", lava_player_path(guild), body, 6000))
+
+# Seconds into the song.
+fn lava_position(guild string) -> float:
+  set reply: lava_request("GET", lava_player_path(guild), native_null(), 6000)
+  return: json_number(json_get(json_parse(http_body(reply)), "state"), "position") / 1000.0
 
 fn lava_stop() -> int:
   if: lava_session == ""

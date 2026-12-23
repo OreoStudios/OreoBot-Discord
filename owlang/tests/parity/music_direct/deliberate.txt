@@ -1,6 +1,21 @@
+DIFFERENT at: start
+  first : COMMAND ORDER ban unban kick mute unmute warn warnings clearwarnings purge clear slowmode lock unlock modlog userinfo ticket close add remove commission invoice say embed renamechannel joinrole rolemenu giveaway invites resetinvites noping linkfilter play skip stop queue volume nowplaying pause resume github
+  second: COMMAND ORDER ban unban kick mute unmute warn warnings clearwarnings purge clear slowmode lock unlock modlog userinfo ticket close add remove commission invoice say embed renamechannel joinrole rolemenu giveaway invites resetinvites noping linkfilter play skip stop queue volume nowplaying pause resume seek loop effect github
+DIFFERENT at: start
+  first : 
+  second: COMMAND effect {"description":"Change how the music sounds","name":"effect","options":[{"choices":[{"name":"Off","value":"off"},{"name":"Bass boost","value":"bass"},{"name":"Treble boost","value":"treble"},{"name":"Nightcore","value":"nightcore"},{"name":"Slowed","value":"slowed"},{"name":"8D","value":"8d"}],"description":"The effect","name":"name","required":true,"type":3}]}
+DIFFERENT at: start
+  first : 
+  second: COMMAND loop {"description":"Repeat the song or the queue","name":"loop","options":[{"choices":[{"name":"Off","value":"off"},{"name":"This song","value":"song"},{"name":"The queue","value":"queue"}],"description":"What to repeat","name":"mode","required":true,"type":3}]}
+DIFFERENT at: start
+  first : 
+  second: COMMAND seek {"description":"Jump to another place in the song","name":"seek","options":[{"description":"1:30, or +30 and -10 seconds from now","name":"position","required":true,"type":3}]}
 DIFFERENT at: slash play {"query":"YT: tone"}
   first : VOICE 1 {"data":{"address":"127.0.0.1\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000","mode":"aead_aes256_gcm_rtpsize","port":"any"},"protocol":"udp"} as= null
   second: VOICE 1 {"data":{"address":"127.0.0.1","mode":"aead_aes256_gcm_rtpsize","port":"any"},"protocol":"udp"} as= null
+DIFFERENT at: slash play {"query":"http://127.0.0.1:8099/direct%20song.mp3"}
+  first : POST /webhooks/100/token44?wait=true {"embeds":[{"color":1947988,"description":"**[direct song.mp3](http://127.0.0.1:8099/direct%20song.mp3)**\nDuration: `0:00` | Requested by: listener\nBackend: `direct`","title":"🎶 Now Playing"}]}
+  second: POST /webhooks/100/token44?wait=true {"embeds":[{"color":1947988,"description":"**[direct song.mp3](http://127.0.0.1:8099/direct%20song.mp3)**\nDuration: `0:02` | Requested by: listener\nBackend: `direct`","title":"🎶 Now Playing"}]}
 DIFFERENT at: slash play {"query":"yt: minute"}
   first : VOICE 1 {"data":{"address":"127.0.0.1\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000","mode":"aead_aes256_gcm_rtpsize","port":"any"},"protocol":"udp"} as= null
   second: VOICE 1 {"data":{"address":"127.0.0.1","mode":"aead_aes256_gcm_rtpsize","port":"any"},"protocol":"udp"} as= null

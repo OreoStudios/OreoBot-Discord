@@ -1,0 +1,39 @@
+# /seek, /loop and /effect with Lavalink.
+answer GET /guilds/300000000000000001 200 {"id":"300000000000000001","name":"Test Server","member_count":3}
+answer GET /guilds/300000000000000001/roles 200 [{"id":"300000000000000001","name":"@everyone"},{"id":"500000000000000010","name":"DJ"}]
+event GUILD_CREATE {"id":"300000000000000001","name":"Test Server","owner_id":"9","member_count":3,"roles":[{"id":"300000000000000001","name":"@everyone","permissions":"0"},{"id":"500000000000000010","name":"DJ","permissions":"0"}],"channels":[{"id":"450000000000000001","type":2,"name":"Music"},{"id":"450000000000000002","type":2,"name":"Other"}],"members":[],"presences":[],"voice_states":[]}
+member {"user":{"id":"200000000000000002","username":"listener","discriminator":"0","avatar":""},"roles":["500000000000000010"],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+event VOICE_STATE_UPDATE {"guild_id":"300000000000000001","channel_id":"450000000000000001","user_id":"200000000000000002","session_id":"u2"}
+
+answer GET lavalink/loadtracks 200 {"loadType":"track","data":{"encoded":"QAAA","info":{"title":"First","uri":"https://tube.test/1","length":125999}}}
+expect ^LAVALINK PATCH .*"track"
+slash play {"query":"first"}
+wait 6000
+slash seek {"position":"1:30"}
+slash seek {"position":"+30"}
+slash seek {"position":"2:05"}
+slash effect {"name":"bass"}
+slash effect {"name":"nightcore"}
+
+# Repeated, with the effect, when it ends by itself.
+slash loop {"mode":"song"}
+expect ^LAVALINK PATCH .*"track"
+music lavalink end finished
+
+# The queue goes round.
+slash loop {"mode":"queue"}
+answer GET lavalink/loadtracks 200 {"loadType":"track","data":{"encoded":"QBBB","info":{"title":"Second","uri":"https://tube.test/2","length":61000}}}
+slash play {"query":"second"}
+wait 6000
+expect ^LAVALINK PATCH .*"track"
+slash skip
+slash queue
+slash effect {"name":"off"}
+slash loop {"mode":"off"}
+
+# An endless stream has no other place.
+slash stop
+answer GET lavalink/loadtracks 200 {"loadType":"track","data":{"encoded":"QCCC","info":{"title":"Radio","uri":"https://tube.test/3","length":9223372036854775807}}}
+expect ^LAVALINK PATCH .*"track"
+slash play {"query":"radio"}
+slash seek {"position":"0:10"}

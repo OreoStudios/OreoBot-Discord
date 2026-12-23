@@ -32,7 +32,6 @@ event VOICE_STATE_UPDATE {"guild_id":"300000000000000001","channel_id":"45000000
 slash play {"query":"   "}
 slash play {"query":"yt:"}
 slash play {"query":"bc: some band"}
-slash play {"query":"plain words"}
 slash play {"query":"yt: broken"}
 slash play {"query":"yt: cut"}
 slash play {"query":"yt: empty"}
@@ -55,8 +54,8 @@ slash pause
 slash pause
 slash resume
 slash resume
-slash volume {"level":80}
 music audio
+slash volume {"level":80}
 slash queue
 
 # Skip to the end of the queue.

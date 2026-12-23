@@ -78,6 +78,24 @@ fn lang_built_in(code string, key string) -> string:
         return: "Arrêter le direct"
       case "mc_profile_failed":
         return: "⚠️ Le serveur Minecraft n'a pas répondu. Réessayez plus tard."
+      case "music_dj_required":
+        return: "❌ Vous avez besoin du rôle DJ pour cela."
+      case "music_seek_done":
+        return: "⏩ Lecture à partir de **{position}**."
+      case "music_seek_invalid":
+        return: "❌ Indiquez un moment de la musique (0:00 à {duration}), par exemple `1:30`, `+30` ou `-10`."
+      case "music_seek_live":
+        return: "❌ On ne peut pas avancer dans un direct."
+      case "music_loop_off":
+        return: "➡️ Répétition désactivée."
+      case "music_loop_song":
+        return: "🔂 Répétition de cette musique."
+      case "music_loop_queue":
+        return: "🔁 Répétition de la file d'attente."
+      case "music_effect_off":
+        return: "🎛️ Effets désactivés."
+      case "music_effect_set":
+        return: "🎛️ Effet : **{effect}**."
       default:
         return: ""
   if: code == "en"
@@ -108,6 +126,24 @@ fn lang_built_in(code string, key string) -> string:
         return: "Stop live"
       case "mc_profile_failed":
         return: "⚠️ The Minecraft server did not answer. Please try again later."
+      case "music_dj_required":
+        return: "❌ You need a DJ role for this."
+      case "music_seek_done":
+        return: "⏩ Playing from **{position}**."
+      case "music_seek_invalid":
+        return: "❌ Give a place inside the song (0:00 to {duration}), such as `1:30`, `+30` or `-10`."
+      case "music_seek_live":
+        return: "❌ A live stream has no other place to jump to."
+      case "music_loop_off":
+        return: "➡️ Repeat is off."
+      case "music_loop_song":
+        return: "🔂 Repeating this song."
+      case "music_loop_queue":
+        return: "🔁 Repeating the queue."
+      case "music_effect_off":
+        return: "🎛️ Effects are off."
+      case "music_effect_set":
+        return: "🎛️ Effect: **{effect}**."
       default:
         return: ""
   return: ""

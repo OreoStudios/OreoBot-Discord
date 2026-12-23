@@ -1,4 +1,16 @@
 DIFFERENT at: start
+  first : COMMAND ORDER ban unban kick mute unmute warn warnings clearwarnings purge clear slowmode lock unlock modlog userinfo ticket close add remove commission invoice say embed renamechannel joinrole rolemenu giveaway invites resetinvites noping linkfilter play skip stop queue volume nowplaying pause resume github
+  second: COMMAND ORDER ban unban kick mute unmute warn warnings clearwarnings purge clear slowmode lock unlock modlog userinfo ticket close add remove commission invoice say embed renamechannel joinrole rolemenu giveaway invites resetinvites noping linkfilter play skip stop queue volume nowplaying pause resume seek loop effect github
+DIFFERENT at: start
+  first : 
+  second: COMMAND effect {"description":"Change how the music sounds","name":"effect","options":[{"choices":[{"name":"Off","value":"off"},{"name":"Bass boost","value":"bass"},{"name":"Treble boost","value":"treble"},{"name":"Nightcore","value":"nightcore"},{"name":"Slowed","value":"slowed"},{"name":"8D","value":"8d"}],"description":"The effect","name":"name","required":true,"type":3}]}
+DIFFERENT at: start
+  first : 
+  second: COMMAND loop {"description":"Repeat the song or the queue","name":"loop","options":[{"choices":[{"name":"Off","value":"off"},{"name":"This song","value":"song"},{"name":"The queue","value":"queue"}],"description":"What to repeat","name":"mode","required":true,"type":3}]}
+DIFFERENT at: start
+  first : 
+  second: COMMAND seek {"description":"Jump to another place in the song","name":"seek","options":[{"description":"1:30, or +30 and -10 seconds from now","name":"position","required":true,"type":3}]}
+DIFFERENT at: start
   first : 
   second: LAVALINK PATCH /v4/sessions/lava-1 {"resuming":true,"timeout":60} as= null
 DIFFERENT at: slash play {"query":"first song"}

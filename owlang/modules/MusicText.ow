@@ -50,6 +50,69 @@ fn music_json_problem(text string) -> string:
     return: "unexpected end of JSON input"
   return: "invalid character '" + text_sub_runes(body, 0, 1) + "' looking for beginning of value"
 
+# ---- effects ----
+
+# Added to the volume filter of ffmpeg.
+fn music_effect_filter(effect string) -> string:
+  switch: effect
+    case "bass":
+      return: ",bass=g=8:f=110:w=0.6,volume=0.7"
+    case "treble":
+      return: ",treble=g=6,volume=0.8"
+    case "nightcore":
+      return: ",aresample=48000,asetrate=60000,aresample=48000"
+    case "slowed":
+      return: ",aresample=48000,asetrate=40800,aresample=48000"
+    case "8d":
+      return: ",apulsator=hz=0.09"
+    default:
+      return: ""
+
+# The same for Lavalink.
+fn music_effect_lavalink(effect string) -> ptr:
+  switch: effect
+    case "bass":
+      return: json_parse("{\"equalizer\":[{\"band\":0,\"gain\":0.25},{\"band\":1,\"gain\":0.25},{\"band\":2,\"gain\":0.2},{\"band\":3,\"gain\":0.1}]}")
+    case "treble":
+      return: json_parse("{\"equalizer\":[{\"band\":10,\"gain\":0.15},{\"band\":11,\"gain\":0.2},{\"band\":12,\"gain\":0.2},{\"band\":13,\"gain\":0.25},{\"band\":14,\"gain\":0.25}]}")
+    case "nightcore":
+      return: json_parse("{\"timescale\":{\"speed\":1.0,\"pitch\":1.0,\"rate\":1.25}}")
+    case "slowed":
+      return: json_parse("{\"timescale\":{\"speed\":1.0,\"pitch\":1.0,\"rate\":0.85}}")
+    case "8d":
+      return: json_parse("{\"rotation\":{\"rotationHz\":0.09}}")
+    default:
+      return: json_object()
+
+# How fast the song runs.
+fn music_effect_speed(effect string) -> float:
+  if: effect == "nightcore"
+    return: 1.25
+  if: effect == "slowed"
+    return: 0.85
+  return: 1.0
+
+# ---- places in a song ----
+
+# "90", "1:30", "1:02:03", or "+30" and "-10" from now on. -1 when it is none of these.
+fn music_place(text string, now float) -> float:
+  set text: text_trim(text, "")
+  if: not regex_test("^[+-]?\\d{1,6}(:\\d{1,2}){0,2}$", text)
+    return: -1.0
+  set parts: text_split(regex_replace("^[+-]", text, ""), ":")
+  set seconds: 0.0
+  set i: 0
+  while: i < json_size(parts)
+    set seconds: seconds * 60.0 + text_to_int(json_as_text(json_item(parts, i)))
+    set i: i + 1
+  if: starts_with(text, "+")
+    return: now + seconds
+  if: starts_with(text, "-")
+    if: seconds > now
+      return: 0.0
+    return: now - seconds
+  return: seconds
+
 fn music_is_link(text string) -> int:
   return: starts_with(text, "http://") or starts_with(text, "https://")
 

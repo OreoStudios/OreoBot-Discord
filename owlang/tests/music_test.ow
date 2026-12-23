@@ -1,4 +1,4 @@
-import "../modules/DirectAudio.ow"
+import "../modules/DirectPlayer.ow"
 
 # Text and number helpers of the music modules, without Discord or a network.
 global failures int: 0
@@ -57,6 +57,39 @@ fn test_addresses() -> int:
   call: same(problem("bc: http://10.0.0.1/track"), "this address is inside the bot's own network")
   return: same("" + media_inside("https://1.1.1.1/a.mp3") + media_inside("http://no-such-host.invalid/a.mp3"), "00")
 
+# "at" for each text, ten seconds into a song.
+fn places(texts string) -> string:
+  set list: text_split(texts, " ")
+  set out: ""
+  set i: 0
+  while: i < json_size(list)
+    set out: out + text_fixed(music_place(json_as_text(json_item(list, i)), 10.0), 0) + " "
+    set i: i + 1
+  return: out
+
+fn test_engine() -> int:
+  call: same(places("90 1:30 1:02:03 +30 -4 -60 0"), "90 90 3723 40 6 0 0 ")
+  call: same(places("x 1:2:3:4 1: - 1.5 1:333 +-3"), "-1 -1 -1 -1 -1 -1 -1 ")
+  call: same(text_fixed(direct_told_length("[info]   Duration: 01:02:03.99, start: 0"), 0) + text_fixed(direct_told_length("  Duration: N/A, start"), 0), "37230")
+  # A search result: previews are passed over.
+  set preview: "{\"title\":\"P\",\"url\":\"https://cf-preview-media.sndcdn.com/x\",\"duration\":100}"
+  set full: "{\"title\":\"F\",\"url\":\"https://a.test/f\",\"duration\":100.4}"
+  call: same(json_string(direct_first(preview + "\n" + full + "\n" + preview), "title"), "F")
+  call: same("" + json_has(direct_first(preview), "error") + (direct_first("ERROR\n") == native_null()), "11")
+  # Not longer than allowed, when there is a choice.
+  set mix: text_replace(full, "100.4", "7200")
+  call: json_set_int(child_object(config, "music"), "max_song_duration", 600)
+  call: same(json_string(direct_first(preview + "\n" + mix + "\n" + full), "seconds") + " " + json_string(direct_first(preview + "\n" + mix), "seconds"), "100 7200")
+  call: json_remove(config, "music")
+  # Songs that broke off, by claimed length, ffmpeg's length and place.
+  call: same(cut("100", 100.0, 50.0) + cut("100", 100.0, 97.0) + cut("100", 3.0, 3.0) + cut("100", 0.0, 50.0) + cut("0", 0.0, 50.0) + cut("9223372036854775", 0.0, 50.0) + cut("100", 100.0, 0.0), "1001000")
+  return: 0
+
+fn cut(seconds string, told float, at float) -> string:
+  set end: json_object()
+  call: json_set_float(end, "length", told)
+  return: "" + direct_was_cut(music_song("a", "b", "c", seconds), end, at)
+
 fn test_proxy() -> int:
   set web: http_listen("127.0.0.1", 0, 1048576)
   call: ow_rt_spawn(native_callback("web_task"), "")
@@ -82,6 +115,7 @@ main:
   call: media_guard_start()
   call: test_addresses()
   call: test_proxy()
+  call: test_engine()
   call: same(music_duration("0") + " " + music_duration("-5") + " " + music_duration(""), "0:00 0:00 0:00")
   call: same(music_duration("9") + " " + music_duration("60") + " " + music_duration("61"), "0:09 1:00 1:01")
   call: same(music_duration("599") + " " + music_duration("3661"), "9:59 61:01")
