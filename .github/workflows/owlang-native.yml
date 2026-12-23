@@ -11,7 +11,39 @@ concurrency: # a newer push to a pull request replaces the run before it
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  compiler: # built once: nine jobs downloading from Maven Central get refused (429)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      commit: ${{ steps.pin.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the pinned compiler version
+        id: pin
+        run: sed -n '/name. "owsystem"/,$s/.*commit. "\(.*\)"/commit=\1/p' owlang/dependencies.lock.yml >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: OW-Programing-Language/ow-lang
+          ref: ${{ steps.pin.outputs.commit }}
+          path: ow-lang
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ hashFiles('ow-lang/pom.xml') }}
+      - name: Build the compiler
+        run: OWLANG="$PWD/ow-lang" sh owlang/build.sh compiler
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ow-compiler
+          path: ow-lang/target/OwIDE.jar
+          if-no-files-found: error
+          retention-days: 7
   native:
+    needs: compiler
     runs-on: ubuntu-latest
     timeout-minutes: 45
     container:
@@ -40,21 +72,15 @@ jobs:
           echo "deb [signed-by=/usr/share/keyrings/mongodb.gpg] https://repo.mongodb.org/apt/debian bookworm/mongodb-org/8.0 main" > /etc/apt/sources.list.d/mongodb.list
           apt-get update
           apt-get install -y --no-install-recommends mongodb-org-server
-      - name: Read the pinned compiler version
-        id: pin
-        run: sed -n '/name. "owsystem"/,$s/.*commit. "\(.*\)"/commit=\1/p' owlang/dependencies.lock.yml >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           repository: OW-Programing-Language/ow-lang
-          ref: ${{ steps.pin.outputs.commit }}
+          ref: ${{ needs.compiler.outputs.commit }}
           path: .build/ow-lang
-      - name: Build the compiler
-        run: |
-          for try in 1 2 3; do # Maven Central is sometimes unreachable
-            mvn -q -B -U -ntp -f "$OWLANG/pom.xml" -DskipTests package && exit 0
-            sleep 20
-          done
-          exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: ow-compiler
+          path: .build/ow-lang/target
       - name: Build the bot
         run: |
           sh owlang/build.sh owlang/main.ow /tmp/oreobot

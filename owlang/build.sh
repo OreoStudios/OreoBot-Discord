@@ -4,6 +4,7 @@
 #   SAN=address,undefined owlang/build.sh    with sanitizers (or SAN=thread)
 #   STATIC=1 owlang/build.sh                 one file that runs on any Linux (see Dockerfile)
 #   owlang/build.sh owlang/tests/parity.ow /tmp/parity    another program
+#   owlang/build.sh compiler                 only the compiler
 # Needs a JDK and Maven (compiler only), clang, pkg-config and the libraries in
 # owlang/packages.txt. The compiler version comes from dependencies.lock.yml;
 # OWLANG=<checkout> uses that checkout instead, and OWCORD=<checkout> a local OWCord.
@@ -23,7 +24,15 @@ if [ -z "$OWLANG" ]; then
   fi
 fi
 jar=$OWLANG/target/OwIDE.jar
-[ -f "$jar" ] || mvn -q -B -ntp -f "$OWLANG/pom.xml" -DskipTests package
+# Maven Central is sometimes unreachable or refuses requests for a while (429).
+for wait in 30 60 120 240 0; do
+  [ -f "$jar" ] && break
+  mvn -q -B -U -ntp -f "$OWLANG/pom.xml" -DskipTests package && break
+  [ $wait = 0 ] && exit 1
+  echo "Building the compiler failed, trying again in $wait seconds" >&2
+  sleep $wait
+done
+[ "$1" = compiler ] && exit 0
 
 java -jar "$jar" deps install "$here" > /dev/null
 if [ -n "$OWCORD" ]; then # a local OWCord instead of the pinned one
