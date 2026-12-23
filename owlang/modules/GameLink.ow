@@ -4,6 +4,9 @@ import "Common.ow"
 # Every Minecraft server connects to it. The messages are those of the exchange
 # "chat_sync" and are passed on to the other servers. Only here:
 #   ASK;;<id>;;<question> to a server, ANSWER;;<id>;;<json> from it
+#   CTRL;;LINK;;<id>;;<uuid> from a server: which Discord account is it linked to?
+#   CTRL;;LINK;;<id>;;<uuid>;;<code>;;<name> links it with a code of /mc link
+#   LINKED;;<id>;;<discord id> to that server; empty for none, "error" when unknown
 #   PING from a server at least every 15 seconds, PONG to it
 
 global gamelink_server ptr: native_null()
@@ -181,8 +184,45 @@ fn gamelink_message(id string, text string) -> int:
     return: gamelink_answer(text_sub(text, 8, -1))
   if: starts_with(text, "ASK;;") or text == ""
     return: 0
+  if: starts_with(text, "CTRL;;LINK;;")
+    if: ow_rt_spawn(native_callback("gamelink_link_task"), id + ";;" + text_sub(text, 12, -1)) != 0
+      call: log_line("WARN", "chatbridge websocket: too busy to link an account")
+    return: 0
   call: gamelink_send(text, id)
   return: bridge_relay(text)
+
+# ---- account links ----
+
+fn gamelink_link_task(unused int) -> int:
+  set fields: bridge_fields(task_payload(), 5)
+  if: json_size(fields) != 3 and json_size(fields) != 5
+    return: 0
+  set id: bridge_field(fields, 0)
+  set uuid: bridge_field(fields, 2)
+  set done: json_array()
+  set answer: "error"
+  if: mclinks_ready() and regex_test("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\\z", uuid)
+    if: json_size(fields) == 3
+      set done: mclinks_of_player(uuid)
+    else:
+      set done: gamelink_claim(uuid, bridge_field(fields, 3), bridge_decode(bridge_field(fields, 4)))
+    if: done != native_null()
+      set answer: json_string(json_item(done, 0), "discord_id")
+  if: json_has(gamelink_open, id)
+    call: queue_push(gamelink_queue(id), "LINKED;;" + bridge_field(fields, 1) + ";;" + answer)
+  if: json_size(fields) == 5 and json_size(done) > 0
+    call: minecraft_announce_link(json_item(done, 0))
+  return: 0
+
+# The stored link as the only item, [] for a code that is not valid, native_null() after an error.
+fn gamelink_claim(uuid string, code string, name string) -> ptr:
+  if: not regex_test("^[A-Z0-9]{6}\\z", code) or not regex_test("^[A-Za-z0-9_.*+ -]{1,32}\\z", name)
+    return: json_array()
+  set claimed: mclinks_claim(code, uuid, name)
+  if: json_size(claimed) > 0
+    if: not minecraft_store_link(json_item(claimed, 0))
+      return: native_null()
+  return: claimed
 
 fn gamelink_answer(text string) -> int:
   set at: text_find(text, ";;", 0)

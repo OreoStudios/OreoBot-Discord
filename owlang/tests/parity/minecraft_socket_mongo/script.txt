@@ -1,0 +1,34 @@
+# Accounts linked by a server on the WebSocket, kept in MongoDB.
+before relay up 27018 27017
+scrub \d{4}-\d{2}-\d{2} \d{2}:\d{2}
+scrub link [A-Z2-9]{6}
+scrub "code":"[A-Z2-9]{6}"
+server up lobby 0123456789abcdef
+server up survival 0123456789abcdef
+server send lobby CTRL;;LINK;;1;;11111111-2222-3333-4444-555555555555
+slash mc.link
+capture code discord link ([A-Z2-9]{6})
+# Not a code, not a name, not an account: nothing is linked, and the code stays valid.
+server send lobby CTRL;;LINK;;2;;11111111-2222-3333-4444-555555555555;;AAAAAA;;{Steve}
+server send lobby CTRL;;LINK;;3;;11111111-2222-3333-4444-555555555555;;../../x;;{Steve}
+server send lobby CTRL;;LINK;;4;;11111111-2222-3333-4444-555555555555;;${code};;{@everyone <x>}
+server send lobby CTRL;;LINK;;5;;../../x;;${code};;{Steve}
+server send lobby CTRL;;LINK;;6;;11111111-2222-3333-4444-555555555555;;${code}
+server send lobby CTRL;;LINK;;7
+# The other server does not hear about it.
+server send lobby CTRL;;LINK;;8;;11111111-2222-3333-4444-555555555555;;${code};;{Steve}
+server send survival CTRL;;LINK;;9;;99999999-2222-3333-4444-555555555555;;${code};;{Thief}
+server send survival CTRL;;LINK;;10;;11111111-2222-3333-4444-555555555555
+server send survival CTRL;;LINK;;11;;99999999-2222-3333-4444-555555555555
+slash mc.link
+slash mc.linked
+channel 400000000000000005
+message 200000000000000001 now I can write
+slash mc.unlink
+server send lobby CTRL;;LINK;;12;;11111111-2222-3333-4444-555555555555
+mongo show discord_link_pending
+mongo show discord_links
+# Without the database, the player hears that it did not work.
+relay down 27018
+expect SERVER lobby.*13
+server send lobby CTRL;;LINK;;13;;11111111-2222-3333-4444-555555555555

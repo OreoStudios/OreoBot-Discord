@@ -54,6 +54,13 @@ fn test_restart() -> int:
   call: same("" + json_size(mclinks_confirmed()), "1", "still there until it is done")
   call: mclinks_done(json_item(found, 0))
   call: same(json_write(file_list("data/mc_links/pending"), 0), "[]", "handled codes are gone")
+  # Codes that a server sends over the WebSocket work once, and in time.
+  call: mclinks_offer("CLAIM4", "3", "9", time_now() + 600.0)
+  call: mclinks_offer("LATER5", "4", "9", time_now() - 1.0)
+  call: same(json_write(mclinks_claim("NOBODY", "u", "n"), 0), "[]", "claim an unknown code")
+  call: same(json_write(mclinks_claim("LATER5", "u", "n"), 0), "[]", "claim a late code")
+  call: same(json_write(mclinks_claim("CLAIM4", "u", "n"), 0), "[{\"discord_id\":\"3\",\"uuid\":\"u\",\"username\":\"n\"}]", "claim a code")
+  call: same(json_write(mclinks_claim("CLAIM4", "u", "n"), 0), "[]", "claim it again")
   call: same(mclinks_start_mongo("", "x"), "database.mongodb.uri and database.mongodb.database must be set in config.json to use link_backend=mongodb", "no database address")
   return: same(mclinks_delete("404"), "remove data/mc_links/404.json: no such file or directory", "delete nothing")
 

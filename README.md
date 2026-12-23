@@ -76,7 +76,7 @@ Keep real bot tokens, API keys, webhook secrets, payment credentials, and databa
 Set `minecraft.oessentials` to `true`, and in `chat_bridge` set `enabled`, `channel_id` and one of these:
 
 - **RabbitMQ:** `rabbitmq_uri`, the same server as in the plugin.
-- **WebSocket:** `websocket_port`, a free port that the Minecraft servers can reach, and `websocket_token`, any text of at least 16 characters. The plugin gets the same token and `ws://<address of the bot>:<port>`. Outside your own network, put a reverse proxy with TLS in front and use `wss://`.
+- **WebSocket:** `websocket_port`, a free port that the Minecraft servers can reach, and `websocket_token`, any text of at least 16 characters. The plugin gets the same token and `ws://<address of the bot>:<port>`. Outside your own network, put a reverse proxy with TLS in front and use `wss://`. Players then link their account with `/mc link` in Discord and `/discord link <code>` in the game, without a shared MongoDB.
 
 `events` posts joins, quits, deaths and advancements, in `events_channel_id` or else in the chat channel. Without `mc_channel_id`, only game channels that every player can read are posted.
 

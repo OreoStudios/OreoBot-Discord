@@ -107,6 +107,57 @@ fn mclinks_confirmed() -> ptr:
     set i: i + 1
   return: out
 
+# The links of a Minecraft account, native_null() when they cannot be read.
+fn mclinks_of_player(uuid string) -> ptr:
+  if: mclinks_kind == "mongodb"
+    return: mongo_find(mclinks_db, "discord_links", mclinks_by("uuid", uuid), native_null())
+  set out: json_array()
+  set links: mclinks_all()
+  set i: 0
+  while: i < json_size(links)
+    if: json_string(json_item(links, i), "uuid") == uuid
+      call: json_push(out, json_item(links, i))
+    set i: i + 1
+  return: out
+
+# Uses up a code that is still valid: [] when it is not, otherwise the
+# confirmation as its only item. native_null() when the store does not answer.
+fn mclinks_claim(code string, uuid string, name string) -> ptr:
+  set out: json_array()
+  set user: ""
+  if: mclinks_kind == "mongodb"
+    set filter: mclinks_by("code", code)
+    set later: json_object()
+    call: json_set(later, "$gt", mongo_date(time_now()))
+    call: json_set(filter, "expires_at", later)
+    set found: mongo_find(mclinks_db, "discord_link_pending", filter, json_parse("{\"limit\":1}"))
+    if: found == native_null()
+      return: found
+    set user: json_string(json_item(found, 0), "discord_id")
+    if: user == ""
+      return: out
+    # Only one server gets to delete it.
+    set deleted: mongo_delete(mclinks_db, "discord_link_pending", filter, 1)
+    if: deleted < 0
+      return: native_null()
+    if: deleted == 0
+      return: out
+  else:
+    set entry: json_get(mclinks_codes, code)
+    if: entry == native_null()
+      return: out
+    set late: time_now() > json_decimal(entry, "until")
+    set user: json_string(entry, "user")
+    call: mclinks_drop_code(code)
+    if: late
+      return: out
+  set item: json_object()
+  call: json_set_text(item, "discord_id", user)
+  call: json_set_text(item, "uuid", uuid)
+  call: json_set_text(item, "username", name)
+  call: json_push(out, item)
+  return: out
+
 fn mclinks_done(item ptr) -> int:
   if: mclinks_kind == "mongodb"
     set filter: json_object()

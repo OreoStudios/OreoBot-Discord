@@ -87,6 +87,8 @@ silence after a song, as Discord asks.
 These are off unless the configuration asks for them, except the last two.
 
 - OEssentials servers can connect over a WebSocket instead of RabbitMQ. (`minecraft_websocket`)
+- `/discord link <code>` in the game also works over that WebSocket: the server needs neither
+  the bot's files nor its MongoDB. (`minecraft_socket_links`, `minecraft_socket_mongo`)
 - Joins, quits, deaths, advancements, starts and stops of the game. (`minecraft_websocket`)
 - `/mc profile` with a page for each module of OEssentials, also live, and `/mc players`
   for everyone, over the WebSocket, RabbitMQ or RCON. (`minecraft_live`, `minecraft_rabbit`,

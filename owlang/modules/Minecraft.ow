@@ -280,16 +280,28 @@ fn minecraft_poll() -> int:
   return: pool_release(mark)
 
 fn minecraft_confirm(item ptr) -> int:
+  if: not minecraft_store_link(item)
+    return: 0
+  call: mclinks_done(item)
+  return: minecraft_announce_link(item)
+
+# Returns 1 when stored.
+fn minecraft_store_link(item ptr) -> int:
   set user: json_string(item, "discord_id")
-  set name: json_string(item, "username")
   set link: json_object()
   call: json_set_text(link, "discord_id", user)
   call: json_set_text(link, "uuid", json_string(item, "uuid"))
-  call: json_set_text(link, "username", name)
+  call: json_set_text(link, "username", json_string(item, "username"))
   call: json_set_text(link, "linked_at", time_format(time_now(), "%Y-%m-%d %H:%M", ""))
   if: not mclinks_save(link)
-    return: log_line("ERROR", "mc save link failed discord_id=" + user)
-  call: mclinks_done(item)
+    call: log_line("ERROR", "mc save link failed discord_id=" + user)
+    return: 0
+  return: 1
+
+# The nickname and a message for the member.
+fn minecraft_announce_link(item ptr) -> int:
+  set user: json_string(item, "discord_id")
+  set name: json_string(item, "username")
   set guild: first_text(cfg_text("discord.guild_id"), discord_first_guild())
   if: guild != ""
     set renamed: discord_nickname(guild, user, name)
