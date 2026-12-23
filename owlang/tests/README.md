@@ -55,7 +55,8 @@ Script verbs:
 Run `run.sh` as root in a throwaway Debian container with `packages.txt`,
 `socat` and `ffmpeg` installed. `expected/` holds what the Go bot did; CI compares with that
 and needs no Go. `RECORD=<Go bot> run.sh ...` records it again.
-`minecraft_websocket`, `minecraft_oessentials`, `music_engine`, `music_engine_places` and
+`minecraft_websocket`, `minecraft_oessentials`, `minecraft_socket_links`,
+`minecraft_socket_mongo`, `music_engine`, `music_engine_places` and
 `music_lavalink_engine` show features the Go bot never had; their
 `expected/` was recorded with this bot and read by hand.
 The Go bot is commit `888cbf7`, built with `CGO_ENABLED=0 go build .`

@@ -1,0 +1,7 @@
+{
+  "discord": {"token": "test-token", "guild_id": "300000000000000001"},
+  "permissions": {"admin_roles": ["Boss"], "moderator_roles": [], "dj_roles": []},
+  "minecraft": {"enabled": true, "oessentials": true, "rcon_ip": "127.0.0.1", "rcon_port": 25599, "rcon_password": "secret", "link_backend": "mongodb"},
+  "chat_bridge": {"enabled": true, "websocket_port": 25600, "websocket_token": "0123456789abcdef", "channel_id": "400000000000000005", "events": true, "events_channel_id": "400000000000000006", "mod_sync": true},
+  "database": {"driver": "sqlite", "mongodb": {"uri": "mongodb://127.0.0.1:27018/?directConnection=true&serverSelectionTimeoutMS=2000", "database": "socket_links"}}
+}
