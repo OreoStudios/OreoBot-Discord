@@ -1,0 +1,160 @@
+{
+  "guild_id": "300000000000000001",
+  "ticket_runtime": {
+    "panel_message_id": "",
+    "ticket_counter": 0,
+    "open_tickets": {}
+  },
+  "commissions_runtime": {
+    "enabled": true,
+    "commission_counter": 0,
+    "invoice_counter": 48,
+    "services": [],
+    "open_commissions": {
+      "400000000000000005": {
+        "channel_id": "400000000000000005",
+        "user_id": "200000000000000007",
+        "service_id": "logo",
+        "service_name": "Logo Design",
+        "details": "A very détaillé brief with many wörds so that the description has to be cut — in the middle of it all, éééééé",
+        "budget": "50",
+        "timeline": "1 week",
+        "notes": "",
+        "number": 3,
+        "created_at": "2024-01-01T00:00:00Z"
+      }
+    },
+    "invoices": [
+      {
+        "number": 42,
+        "channel_id": "400000000000000005",
+        "message_id": "900000000000000003",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000007",
+        "amount": 1,
+        "currency": "EUR",
+        "description": "by the client",
+        "service_name": "Logo Design",
+        "note": "",
+        "created_at": "2026-12-23T06:58:46Z",
+        "paid": false,
+        "stripe_session_id": "cs_test_1",
+        "stripe_payment_url": "https://checkout.stripe.com/c/pay/cs_test_1"
+      },
+      {
+        "number": 43,
+        "channel_id": "400000000000000005",
+        "message_id": "900000000000000007",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000009",
+        "amount": 1,
+        "currency": "EUR",
+        "description": "by a stranger",
+        "service_name": "Logo Design",
+        "note": "",
+        "created_at": "2026-12-23T06:58:47Z",
+        "paid": false,
+        "stripe_session_id": "cs_test_1",
+        "stripe_payment_url": "https://checkout.stripe.com/c/pay/cs_test_1"
+      },
+      {
+        "number": 44,
+        "channel_id": "400000000000000005",
+        "message_id": "900000000000000011",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000010",
+        "amount": 20,
+        "currency": "EUR",
+        "description": "by the staff",
+        "service_name": "Logo Design",
+        "note": "",
+        "created_at": "2026-12-23T06:58:47Z",
+        "paid": false,
+        "stripe_session_id": "cs_test_1",
+        "stripe_payment_url": "https://checkout.stripe.com/c/pay/cs_test_1"
+      },
+      {
+        "number": 45,
+        "channel_id": "400000000000000005",
+        "message_id": "900000000000000014",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 5000,
+        "currency": "JPY",
+        "description": "yen",
+        "service_name": "Logo Design",
+        "note": "",
+        "created_at": "2026-12-23T06:58:48Z",
+        "paid": false,
+        "stripe_session_id": "cs_test_1",
+        "stripe_payment_url": "https://checkout.stripe.com/c/pay/cs_test_1"
+      },
+      {
+        "number": 46,
+        "channel_id": "400000000000000005",
+        "message_id": "900000000000000017",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 5000,
+        "currency": "ISK",
+        "description": "krona",
+        "service_name": "Logo Design",
+        "note": "",
+        "created_at": "2026-12-23T06:58:48Z",
+        "paid": false,
+        "stripe_session_id": "cs_test_1",
+        "stripe_payment_url": "https://checkout.stripe.com/c/pay/cs_test_1"
+      },
+      {
+        "number": 47,
+        "channel_id": "400000000000000005",
+        "message_id": "900000000000000020",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 5000,
+        "currency": "HUF",
+        "description": "forint",
+        "service_name": "Logo Design",
+        "note": "",
+        "created_at": "2026-12-23T06:58:49Z",
+        "paid": false,
+        "stripe_session_id": "cs_test_1",
+        "stripe_payment_url": "https://checkout.stripe.com/c/pay/cs_test_1"
+      },
+      {
+        "number": 48,
+        "channel_id": "400000000000000001",
+        "message_id": "900000000000000023",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 1500,
+        "currency": "KRW",
+        "description": "won",
+        "note": "",
+        "created_at": "2026-12-23T06:58:49Z",
+        "paid": false,
+        "stripe_session_id": "cs_test_1",
+        "stripe_payment_url": "https://checkout.stripe.com/c/pay/cs_test_1"
+      }
+    ]
+  },
+  "warnings": {},
+  "autorole": {
+    "enabled": false,
+    "role_id": ""
+  },
+  "role_menus": [],
+  "giveaways": [],
+  "invite_counts": {},
+  "no_ping": {
+    "bypass_users": {}
+  },
+  "link_filter": {}
+}

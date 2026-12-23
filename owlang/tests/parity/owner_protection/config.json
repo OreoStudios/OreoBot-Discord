@@ -1,0 +1,38 @@
+{
+  "discord": {
+    "token": "test-token",
+    "guild_id": "300000000000000001"
+  },
+  "database": {
+    "driver": "sqlite"
+  },
+  "commissions": {
+    "enabled": true,
+    "paypal_email": "pay@example.com",
+    "paypal_me_user": "shopme",
+    "staff_roles": "500000000000000020"
+  },
+  "payment": {
+    "stripe": {
+      "enabled": true,
+      "secret_key": "sk_test_parity",
+      "handling_fee": 0.1,
+      "currency": "usd",
+      "button_label": "Card"
+    }
+  },
+  "github": {
+    "enabled": true,
+    "webhook_port": 8181,
+    "webhook_secret": "",
+    "subscriptions": [
+      {
+        "repo": "Owner/Repo",
+        "channel_id": "400000000000000021",
+        "events": [
+          "push"
+        ]
+      }
+    ]
+  }
+}

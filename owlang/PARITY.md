@@ -25,6 +25,16 @@ scenario lists the differences below as the tests see them.
 | If saving fails the invoice stays unpaid and the webhook is retried | the payment was lost at the next restart | `payments_test` |
 | `NaN`, `Inf` and hexadecimal amounts are refused | accepted, then the guild file could not be saved | `invoices`, `commissions` |
 
+## What outsiders and members could do
+
+| Change | Go bot | Scenario |
+| --- | --- | --- |
+| Stripe charges currencies without cents as they are | ¥5000 was charged as ¥500000 | `owner_protection`, `payments_test` |
+| Stripe amounts are rounded to the cent | cut, so 19.99 could be charged as 19.98 | `invoices`, `payments_polling`, `payments_test` |
+| Only administrators and the commission staff roles can use "Issue invoice" | everyone in the channel could, the client and the freelancer too | `owner_protection` |
+| Without `github.webhook_secret` GitHub deliveries are refused with 403 | anyone who reached the port could post notifications | `owner_protection` |
+| Direct playback cannot open addresses inside the bot's network, also not through a redirect, a playlist or a name that points there; `music.direct.allowed_hosts` lists exceptions such as `"radio.lan"` or `"10.0.0.5:8000"` | anyone in a voice channel could make the bot open them | `music_inside`, `music_test` |
+
 ## Data that could be lost
 
 - A guild file that cannot be read is moved aside, not overwritten.
@@ -82,11 +92,6 @@ These are off unless the configuration asks for them, except the last two.
 These look like mistakes in the Go bot. They were kept because changing them
 changes what people pay or may do:
 
-- Stripe amounts are always multiplied by 100, also for currencies without
-  cents: an invoice of ¥5000 is charged as ¥500000.
-- Stripe amounts are cut to the cent instead of rounded: 19.99 can be charged
-  as 19.98.
-- Anyone who can see a commission channel can press "Issue invoice".
 - Moderation commands rely on Discord's command permissions only.
 - `/invoice list`, `/mc linked` and other lists fail once they pass 2000
   characters.
@@ -97,5 +102,3 @@ changes what people pay or may do:
   and `/volume` counts from the next song.
 - With the direct backend a search without `yt:` asks SoundCloud for five songs,
   which the bot cannot read: the answer is always "JSON parse error".
-- Anyone in a voice channel can make the direct backend open any http address
-  that looks like an audio file, also inside the bot's network.

@@ -133,6 +133,7 @@
     "backend": "lavalink",
     "default_volume": 50,
     "direct": {
+      "allowed_hosts": [],
       "ffmpeg_path": "ffmpeg",
       "ytdlp_path": "./yt-dlp"
     },

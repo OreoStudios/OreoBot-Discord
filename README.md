@@ -67,7 +67,7 @@ For development on Debian 13, install the packages in `owlang/packages.txt`; the
 
 `config.example.json` documents the available settings. Copy it to `config.json`, then fill in the settings for your server and integrations. The Discord token is configured at `discord.token`. The bot exits with an error if the token is missing.
 
-The `enabled` flags control optional features. For example, set `music.enabled` to `true` to enable music commands, or `minecraft.enabled` to `true` to enable Minecraft commands. See `config.example.json` for the full set of options.
+The `enabled` flags control optional features. For example, set `music.enabled` to `true` to enable music commands, or `minecraft.enabled` to `true` to enable Minecraft commands. See `config.example.json` for the full set of options. GitHub notifications need `github.webhook_secret`, the same value as in the webhook on GitHub.
 
 Keep real bot tokens, API keys, webhook secrets, payment credentials, and database credentials private. Do not commit live credentials to a public repository; use private deployment configuration and rotate any credential that has been exposed.
 

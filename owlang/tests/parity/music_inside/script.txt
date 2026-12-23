@@ -1,0 +1,24 @@
+# Here the bots differ ON PURPOSE: the Go bot opens any address a member names, also
+# inside its own network, and plays what it finds there.
+music tone /tone.mp3 440 60
+music tone /tone 440 60
+music tone voice.parity.test/tone.mp3 660 3
+answer GET /guilds/300000000000000001 200 {"id":"300000000000000001","name":"Test Server","member_count":3}
+answer GET /guilds/300000000000000001/roles 200 [{"id":"300000000000000001","name":"@everyone"},{"id":"500000000000000010","name":"DJ"}]
+event GUILD_CREATE {"id":"300000000000000001","name":"Test Server","owner_id":"9","member_count":3,"roles":[{"id":"300000000000000001","name":"@everyone","permissions":"0"},{"id":"500000000000000010","name":"DJ","permissions":"0"}],"channels":[{"id":"450000000000000001","type":2,"name":"Music"},{"id":"450000000000000002","type":2,"name":"Other"}],"members":[],"presences":[],"voice_states":[]}
+event VOICE_STATE_UPDATE {"guild_id":"300000000000000001","channel_id":"450000000000000001","user_id":"200000000000000001","session_id":"u1"}
+slash play {"query":"http://127.0.0.1:8099/tone.mp3"}
+slash play {"query":"http://localhost:8099/tone.mp3"}
+slash play {"query":"http://2130706433:8099/tone.mp3"}
+slash play {"query":"http://[::ffff:127.0.0.1]:8099/tone.mp3"}
+wait 2000
+music heard
+slash stop
+# A public page that points inside: only the proxy can notice.
+slash play {"query":"yt: inside"}
+wait 2000
+music heard
+slash stop
+# An allowed host, encrypted, so through a tunnel.
+slash play {"query":"https://voice.parity.test/tone.mp3"}
+music audio
