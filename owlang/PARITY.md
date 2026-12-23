@@ -64,6 +64,7 @@ scenario lists the differences below as the tests see them.
 | No seven seconds of silence after each song | ffmpeg waited for more | `music_engine` |
 | A link to an audio file shows its length, and `max_song_duration` counts for it | always `0:00` | `music_inside` |
 | New: `/seek`, `/loop` and `/effect`, for both backends | - | `music_engine`, `music_engine_places`, `music_lavalink_engine` |
+| The bot leaves two minutes after the last song | after two minutes in which the queue was empty once, even right after another song | `music_idle`, `music_engine` |
 | One server's `/stop`, `/volume` and channel do not touch another server's music | the direct backend shared them | none |
 
 The bot sends its own address without 50 zero bytes after it, and five packets of

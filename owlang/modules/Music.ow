@@ -180,7 +180,7 @@ fn music_next(guild string) -> int:
     call: json_remove(player, "again")
   if: json_size(queue) == 0
     call: json_remove(player, "now")
-    return: ow_rt_spawn(native_callback("music_idle_task"), guild)
+    return: ow_rt_spawn(native_callback("music_idle_task"), guild + " " + json_number(player, "turn"))
   set song: json_item(queue, 0)
   call: json_set(player, "now", song)
   call: json_remove_at(queue, 0)
@@ -226,11 +226,14 @@ fn music_repeat(player ptr, skipped int) -> int:
   return: 0
 
 fn music_idle_task(unused int) -> int:
-  set guild: task_payload()
+  set words: text_split(task_payload(), " ")
+  set guild: json_as_text(json_item(words, 0))
   call: task_sleep(120000.0)
   set player: music_player(guild)
   call: music_lock(player)
-  if: not json_flag(player, "playing") and json_flag(player, "joined") and not runtime_stopping()
+  # A song since then started the two minutes afresh.
+  set same: json_number(player, "turn") == text_to_int(json_as_text(json_item(words, 1)))
+  if: same and not json_flag(player, "playing") and json_flag(player, "joined") and not runtime_stopping()
     call: music_leave(guild, player)
   return: music_unlock(player)
 
