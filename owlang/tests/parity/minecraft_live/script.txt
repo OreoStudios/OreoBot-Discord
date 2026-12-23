@@ -1,0 +1,35 @@
+# A page of the profile that follows the game, over the WebSocket.
+answer GET /users/200000000000000007 200 {"id":"200000000000000007","username":"user07","discriminator":"0","avatar":""}
+event GUILD_CREATE {"id":"300000000000000001","name":"Test Server","owner_id":"9","member_count":2,"roles":[{"id":"300000000000000001","name":"@everyone","permissions":"0"}],"channels":[],"members":[],"presences":[],"voice_states":[]}
+channel 400000000000000005
+member {"user":{"id":"200000000000000007","username":"seven"},"roles":[],"permissions":"0"}
+server up lobby 0123456789abcdef
+server answer lobby profile 11111111-2222-3333-4444-555555555555 self => {"online":true,"sections":[{"id":"overview","title":"Overview","emoji":"👤","fields":[{"name":"Health","value":"20 / 20","inline":true}]},{"id":"inventory","title":"Inventory","emoji":"🎒","fields":[{"name":"Items","value":"Bread ×1","inline":false}]}]}
+server answer lobby profile 11111111-2222-3333-4444-555555555555 self inventory => {"online":true,"sections":[{"id":"inventory","title":"Inventory","emoji":"🎒","fields":[{"name":"Items","value":"Bread ×1","inline":false}]}]}
+slash mc.profile
+
+# The inventory is live by itself: an edit for each change, none without one.
+select mc_profile:200000000000000007 ["inventory"]
+wait 3500
+server answer lobby profile 11111111-2222-3333-4444-555555555555 self inventory => {"online":true,"sections":[{"id":"inventory","title":"Inventory","emoji":"🎒","fields":[{"name":"Items","value":"Bread ×2","inline":false}]}]}
+wait 4500
+wait 3500
+server answer lobby profile 11111111-2222-3333-4444-555555555555 self => {"online":true,"sections":[{"id":"overview","title":"Overview","emoji":"👤","fields":[{"name":"Health","value":"20 / 20","inline":true}]},{"id":"inventory","title":"Inventory","emoji":"🎒","fields":[{"name":"Items","value":"Bread ×3","inline":false}]}]}
+button mc_still:200000000000000007:inventory
+server answer lobby profile 11111111-2222-3333-4444-555555555555 self inventory => {"online":true,"sections":[{"id":"inventory","title":"Inventory","emoji":"🎒","fields":[{"name":"Items","value":"Bread ×4","inline":false}]}]}
+wait 4500
+
+# Again on request, until another page is chosen. Not for others.
+button mc_live:200000000000000007:inventory
+wait 4500
+select mc_profile:200000000000000007 ["overview"]
+server answer lobby profile 11111111-2222-3333-4444-555555555555 self inventory => {"online":true,"sections":[{"id":"inventory","title":"Inventory","emoji":"🎒","fields":[{"name":"Items","value":"Bread ×5","inline":false}]}]}
+wait 4500
+button mc_live:200000000000000007:gone
+member {"user":{"id":"200000000000000002","username":"plain"},"roles":[],"permissions":"0"}
+button mc_live:200000000000000007:inventory
+
+# A staff channel stays in the game; the name of the player is not repeated.
+server send lobby CHANMSG;;s1#limited;;u;;{lobby};;{Alex};;{staff};;{{"text":"[STAFF] Alex: secret"}}
+server send lobby CHANMSG;;s1;;u;;{lobby};;{Alex};;{global};;{{"text":"[G] VIP Alex: hello: all"}}
+message 200000000000000007 to the game

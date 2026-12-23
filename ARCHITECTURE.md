@@ -26,7 +26,7 @@ that knows all features.
 | Tickets | `Tickets`, `TicketOverflow` |
 | Commissions | `Commissions` connects `CommissionChannel`, `CommissionQuotes` and `CommissionMessages`; they share `CommissionText` and `CommissionHelpers` |
 | Payments | `Invoices`, `Payments`, and the providers `PayPal`, `Stripe` and `Coinbase` on top of `Gateway` |
-| Minecraft | `Minecraft`, `Rcon`, `McLinks`, `ChatBridge` |
+| Minecraft | `Minecraft`, `Rcon`, `McLinks`, `ChatBridge` (RabbitMQ), `GameLink` (WebSocket server for OEssentials), `PlayerProfile` (profile pages, also live) |
 | GitHub | `Github` |
 | Music | `Music`, with the backends `DirectAudio` and `Lavalink`; they share `MusicText` |
 

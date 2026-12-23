@@ -1,0 +1,194 @@
+import "Common.ow"
+
+# WebSocket server for the OEssentials plugin, instead of a RabbitMQ server.
+# Every Minecraft server connects to it. The messages are those of the exchange
+# "chat_sync" and are passed on to the other servers. Only here:
+#   ASK;;<id>;;<question> to a server, ANSWER;;<id>;;<json> from it
+#   PING from a server at least every 15 seconds, PONG to it
+
+global gamelink_server ptr: native_null()
+global gamelink_running int: 0
+# The connected servers and the questions waiting for answers, by number.
+global gamelink_open ptr: native_null()
+global gamelink_asks ptr: native_null()
+global gamelink_last int: 0
+# Hands the socket of a new connection to the task that sends to it.
+global gamelink_socket ptr: native_null()
+
+fn gamelink_wanted() -> int:
+  return: cfg_int("chat_bridge.websocket_port") > 0
+
+# Returns 1 when the port is open.
+fn gamelink_start() -> int:
+  set port: cfg_int("chat_bridge.websocket_port")
+  if: text_size(cfg_text("chat_bridge.websocket_token")) < 16
+    call: log_line("ERROR", "chat_bridge.websocket_token needs at least 16 characters; the websocket stays off")
+    return: 0
+  set gamelink_server: http_listen("", port, 1024)
+  if: gamelink_server == native_null()
+    call: log_line("ERROR", "chatbridge websocket: cannot listen on port " + port)
+    return: 0
+  set gamelink_open: json_retain(json_object())
+  set gamelink_asks: json_retain(json_object())
+  call: queue_push("gamelink-turn", "1")
+  set gamelink_running: 1
+  return: 1
+
+# Starts accepting servers, once messages can be sent to Discord.
+fn gamelink_online() -> int:
+  call: ow_rt_spawn(native_callback("gamelink_accept_task"), "")
+  return: log_line("INFO", "chatbridge websocket listening port=" + cfg_int("chat_bridge.websocket_port"))
+
+fn gamelink_stop() -> int:
+  set gamelink_running: 0
+  return: 0
+
+fn gamelink_count() -> int:
+  if: not gamelink_running
+    return: 0
+  return: json_size(gamelink_open)
+
+fn gamelink_queue(id string) -> string:
+  return: "gamelink-out-" + id
+
+# Sends to every server but one ("" for none). Returns how many there are.
+fn gamelink_send(text string, but string) -> int:
+  set ids: json_keys(gamelink_open)
+  set sent: 0
+  set i: 0
+  while: i < json_size(ids)
+    set id: json_as_text(json_item(ids, i))
+    # A server that does not take its messages loses them, not the bot its memory.
+    if: id != but and queue_size(gamelink_queue(id)) < 500
+      call: queue_push(gamelink_queue(id), text)
+      set sent: sent + 1
+    set i: i + 1
+  return: sent
+
+fn gamelink_ask_open() -> string:
+  set gamelink_last: gamelink_last + 1
+  call: json_set_int(gamelink_asks, "" + gamelink_last, 1)
+  return: "" + gamelink_last
+
+fn gamelink_ask_close(ask string) -> int:
+  call: json_remove(gamelink_asks, ask)
+  return: queue_clear("gamelink-answer-" + ask)
+
+# Keeps an answer. Returns 1 when no other is needed: the server where the player is knows the most.
+fn gamelink_take(answers ptr, text string, question string) -> int:
+  set answer: json_parse(text)
+  if: json_kind(answer) != "object"
+    return: 0
+  call: json_push(answers, answer)
+  return: starts_with(question, "profile ") and json_flag(answer, "online")
+
+# Asks every server and returns the JSON objects that came back in time.
+fn gamelink_ask(question string, timeout_ms float) -> ptr:
+  if: not gamelink_wanted()
+    return: bridge_ask(question, timeout_ms)
+  set answers: json_array()
+  if: gamelink_count() == 0
+    return: answers
+  set ask: gamelink_ask_open()
+  set waiting: gamelink_send("ASK;;" + ask + ";;" + question, "")
+  set until: time_now() + timeout_ms / 1000.0
+  while: waiting > 0 and time_now() < until
+    set text: queue_pop("gamelink-answer-" + ask, (until - time_now()) * 1000.0 + 1.0)
+    if: text != ""
+      set waiting: waiting - 1
+      if: gamelink_take(answers, text, question)
+        set waiting: 0
+  call: gamelink_ask_close(ask)
+  return: answers
+
+# ---- connections ----
+
+fn gamelink_accept_task(unused int) -> int:
+  while: gamelink_running and not runtime_stopping()
+    set mark: pool_mark()
+    set request: http_next(gamelink_server, 500.0)
+    if: request != native_null()
+      set token: request_share(request)
+      if: ow_rt_spawn(native_callback("gamelink_request_task"), token) != 0
+        call: request_reply_text(request_adopt(token), 503, "text/plain", "busy\n")
+    call: pool_release(mark)
+  return: 0
+
+fn gamelink_request_task(unused int) -> int:
+  set request: request_adopt(task_payload())
+  if: request_path(request) != "/oessentials"
+    return: request_reply_text(request, 404, "text/plain", "not found\n")
+  if: not crypto_equal(request_header(request, "Authorization"), "Bearer " + cfg_text("chat_bridge.websocket_token"))
+    call: log_line("WARN", "chatbridge websocket: wrong token from " + request_peer(request))
+    return: request_reply_text(request, 401, "text/plain", "wrong token\n")
+  set peer: request_peer(request)
+  set socket: request_websocket(request)
+  if: socket == native_null()
+    return: request_reply_text(request, 400, "text/plain", "websocket only\n")
+  set gamelink_last: gamelink_last + 1
+  set id: "" + gamelink_last
+  call: queue_pop("gamelink-turn", -1.0)
+  set gamelink_socket: socket
+  if: ow_rt_spawn(native_callback("gamelink_send_task"), id) != 0
+    call: queue_push("gamelink-turn", "1")
+    return: ws_close(socket, 1013)
+  # The other task has the socket when it gives the turn back.
+  call: log_line("INFO", "chatbridge minecraft server connected from " + peer)
+  call: json_set_int(gamelink_open, id, 1)
+  call: gamelink_receive(socket, id)
+  call: json_remove(gamelink_open, id)
+  call: ws_shutdown(socket, 1001)
+  call: queue_push(gamelink_queue(id), "END")
+  call: queue_pop("gamelink-end-" + id, -1.0)
+  call: queue_clear(gamelink_queue(id))
+  call: ws_close(socket, 1001)
+  return: log_line("INFO", "chatbridge minecraft server disconnected from " + peer)
+
+fn gamelink_send_task(unused int) -> int:
+  set id: task_payload()
+  set socket: gamelink_socket
+  call: queue_push("gamelink-turn", "1")
+  set text: ""
+  while: text != "END"
+    set mark: pool_mark()
+    set text: queue_pop(gamelink_queue(id), 60000.0)
+    if: text != "" and text != "END"
+      if: ws_send(socket, text) != 0
+        call: ws_shutdown(socket, 1001)
+    set ended: text == "END"
+    call: pool_release(mark)
+    set text: ""
+    if: ended
+      set text: "END"
+  return: queue_push("gamelink-end-" + id, "1")
+
+fn gamelink_receive(socket ptr, id string) -> int:
+  set heard: time_now()
+  set got: 0
+  while: got >= 0 and gamelink_running and not runtime_stopping() and time_now() - heard < 60.0
+    set mark: pool_mark()
+    set got: ws_receive(socket, 1000.0)
+    if: got == 1
+      set heard: time_now()
+      call: gamelink_message(id, ws_text(socket))
+    call: pool_release(mark)
+  return: 0
+
+fn gamelink_message(id string, text string) -> int:
+  if: text == "PING"
+    return: queue_push(gamelink_queue(id), "PONG")
+  if: starts_with(text, "ANSWER;;")
+    return: gamelink_answer(text_sub(text, 8, -1))
+  if: starts_with(text, "ASK;;") or text == ""
+    return: 0
+  call: gamelink_send(text, id)
+  return: bridge_relay(text)
+
+fn gamelink_answer(text string) -> int:
+  set at: text_find(text, ";;", 0)
+  if: at < 1
+    return: 0
+  set ask: text_sub(text, 0, at)
+  if: not json_has(gamelink_asks, ask)
+    return: 0
+  return: queue_push("gamelink-answer-" + ask, first_text(text_sub(text, at + 2, -1), "none"))

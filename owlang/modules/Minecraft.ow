@@ -1,4 +1,5 @@
 import "ChatBridge.ow"
+import "PlayerProfile.ow"
 
 # /mc: server management over RCON, account links and player profiles.
 
@@ -45,6 +46,11 @@ fn minecraft_slash(name string, event ptr) -> int:
       call: minecraft_server(event)
   return: 1
 
+fn minecraft_component(id string, event ptr) -> int:
+  if: not cfg_flag("minecraft.enabled")
+    return: 0
+  return: profile_component(id, event)
+
 fn minecraft_start() -> int:
   if: cfg_flag("minecraft.enabled")
     call: mclinks_start()
@@ -81,6 +87,8 @@ fn minecraft_mute_changed(user string, muted int, until float, reason string, mo
 # ---- server management ----
 
 fn minecraft_server(event ptr) -> int:
+  if: profile_wanted() and discord_subcommand(event) == "players"
+    return: minecraft_everyone(event)
   if: not is_admin(event)
     return: respond(event, tr("no_permission_subcommand"), 1)
   if: not rcon_ready
@@ -123,6 +131,18 @@ fn minecraft_players(event ptr) -> int:
   if: rcon_error != ""
     return: minecraft_failed(event)
   return: respond_embed(event, discord_embed(tr("mc_players_embed_title"), answer, 5635925), 1)
+
+# The list of OEssentials; the one of a server without it is for admins only.
+fn minecraft_everyone(event ptr) -> int:
+  call: discord_defer(event, 1)
+  set text: profile_players()
+  if: text == "" and rcon_ready and is_admin(event)
+    set text: rcon_command("list")
+  if: text == ""
+    return: discord_ok(discord_followup_text(event, tr("mc_profile_failed"), 1))
+  set message: json_object()
+  call: discord_add_embed(message, discord_embed(tr("mc_players_embed_title"), text, 5635925))
+  return: discord_ok(discord_followup(event, discord_private(message, 1)))
 
 fn minecraft_say(event ptr) -> int:
   set text: discord_option_text(event, "message", "")
@@ -217,9 +237,15 @@ fn minecraft_profile(event ptr) -> int:
     if: user == self
       return: respond(event, tr("mc_profile_self_not_linked"), 1)
     return: respond(event, tr1("mc_profile_other_not_linked", "user", json_string(discord_resolved(event, "users", user), "username")), 1)
-  if: not rcon_ready
+  if: not rcon_ready and gamelink_count() == 0
     return: respond(event, tr("mc_profile_rcon_unavailable"), 1)
   call: discord_defer(event, 1)
+  if: profile_wanted()
+    if: profile_show(event, link)
+      return: 1
+    # An older OEssentials answers, and then has the values below.
+    if: not rcon_ready or rcon_error != ""
+      return: discord_ok(discord_followup_text(event, tr("mc_profile_failed"), 1))
   set uuid: json_string(link, "uuid")
   set name: json_string(link, "username")
   set balance: minecraft_query("oe-discord balance " + uuid)

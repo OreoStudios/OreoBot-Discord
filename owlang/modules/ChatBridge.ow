@@ -1,17 +1,24 @@
 import "McLinks.ow"
 import "Rcon.ow"
+import "GameLink.ow"
 import "@owsystem/native-system/Amqp.ow"
 
 # Chat between a Discord channel and the Minecraft servers over the RabbitMQ
 # exchange "chat_sync" of OreoEssentials, and bans and mutes that follow a
-# linked member into the game. Fields are joined with ";;", texts are base64.
+# linked member into the game. With chat_bridge.websocket_port the servers connect
+# to the bot instead (GameLink.ow) and RabbitMQ is not used. Fields are joined with ";;", texts are base64.
 global bridge_out ptr: native_null()
 global bridge_in ptr: native_null()
 global bridge_running int: 0
+# "queue": where RabbitMQ delivers to this bot, while it is connected.
+global bridge_state ptr: native_null()
 
 # Connects the sending side. The bridge stays off when that fails.
 fn bridge_start() -> int:
   if: not cfg_flag("chat_bridge.enabled")
+    return: 0
+  if: gamelink_wanted()
+    set bridge_running: gamelink_start()
     return: 0
   set bridge_out: amqp_connect(cfg_text("chat_bridge.rabbitmq_uri"), 30000)
   if: bridge_out == native_null()
@@ -19,6 +26,8 @@ fn bridge_start() -> int:
   if: amqp_exchange(bridge_out, "chat_sync", "fanout", "") != 0
     call: log_line("WARN", "chatbridge init failed: exchange declare: " + amqp_error(bridge_out))
     return: amqp_shutdown(bridge_out)
+  set bridge_state: json_retain(json_object())
+  set gamelink_asks: json_retain(json_object())
   set bridge_running: 1
   return: 0
 
@@ -26,12 +35,17 @@ fn bridge_start() -> int:
 fn bridge_online() -> int:
   if: not bridge_running
     return: 0
-  call: ow_rt_spawn(native_callback("bridge_receive_task"), "")
+  if: gamelink_wanted()
+    call: gamelink_online()
+  else:
+    call: ow_rt_spawn(native_callback("bridge_receive_task"), "")
   return: log_line("INFO", "chatbridge started channel_id=" + cfg_text("chat_bridge.channel_id"))
 
 # The handles stay: other tasks may still be using them until the program ends.
 fn bridge_stop() -> int:
   set bridge_running: 0
+  if: gamelink_wanted()
+    return: gamelink_stop()
   call: queue_push("bridge-stop", "1")
   call: amqp_shutdown(bridge_out)
   return: amqp_shutdown(bridge_in)
@@ -40,6 +54,11 @@ fn bridge_stop() -> int:
 
 # Sends to every Minecraft server, connecting again when needed. Returns 1 when sent.
 fn bridge_publish(payload string, problem string) -> int:
+  if: gamelink_wanted()
+    if: gamelink_send(payload, "") > 0
+      return: 1
+    call: log_line("WARN", problem + ": no minecraft server is connected")
+    return: 0
   if: amqp_publish_text(bridge_out, "chat_sync", "", payload) == 0
     return: 1
   call: log_line("ERROR", problem + ": " + amqp_error(bridge_out))
@@ -85,6 +104,7 @@ fn bridge_receive_task(unused int) -> int:
     set mark: pool_mark()
     if: bridge_subscribe()
       call: bridge_receive_all()
+    call: json_remove(bridge_state, "queue")
     if: bridge_running
       call: log_line("ERROR", "chatbridge consumer closed: " + bridge_in_problem())
       call: queue_pop("bridge-stop", 5000.0)
@@ -113,7 +133,10 @@ fn bridge_subscribe() -> int:
     return: 0
   if: amqp_bind(bridge_in, queue, "chat_sync", "") != 0
     return: 0
-  return: amqp_consume(bridge_in, queue, 1, 0) == 0
+  if: amqp_consume(bridge_in, queue, 1, 0) != 0
+    return: 0
+  call: json_set_text(bridge_state, "queue", queue)
+  return: 1
 
 fn bridge_receive_all() -> int:
   set got: 0
@@ -121,9 +144,41 @@ fn bridge_receive_all() -> int:
     set mark: pool_mark()
     set got: amqp_receive(bridge_in, 60000.0)
     if: got == 1
-      call: bridge_relay(amqp_text(bridge_in))
+      set text: amqp_text(bridge_in)
+      if: starts_with(text, "ANSWER;;")
+        call: gamelink_answer(text_sub(text, 8, -1))
+      else:
+        call: bridge_relay(text)
     call: pool_release(mark)
   return: 0
+
+# Asks every server over RabbitMQ. Each one says WAIT to this bot's own queue at
+# once, so that it is known how many answers will follow. Older versions of the
+# plugin ignore the question.
+fn bridge_ask(question string, timeout_ms float) -> ptr:
+  set answers: json_array()
+  if: not bridge_running or not json_has(bridge_state, "queue")
+    return: answers
+  set ask: gamelink_ask_open()
+  set started: time_now()
+  if: bridge_publish("CTRL;;ASK;;" + ask + ";;" + json_string(bridge_state, "queue") + ";;" + question, "chatbridge ask publish error")
+    set servers: 0
+    set got: 0
+    set found: 0
+    set left: 1000.0
+    while: left > 0.0 and not found
+      set text: queue_pop("gamelink-answer-" + ask, left)
+      if: text == "WAIT"
+        set servers: servers + 1
+      else:
+        if: text != ""
+          set got: got + 1
+          set found: gamelink_take(answers, text, question)
+      set left: 1000.0 - (time_now() - started) * 1000.0
+      if: got < servers
+        set left: timeout_ms - (time_now() - started) * 1000.0
+  call: gamelink_ask_close(ask)
+  return: answers
 
 # The first count - 1 fields and, as the last one, everything after them.
 fn bridge_fields(raw string, count int) -> ptr:
@@ -139,6 +194,8 @@ fn bridge_field(fields ptr, index int) -> string:
   return: json_as_text(json_item(fields, index))
 
 fn bridge_relay(raw string) -> int:
+  if: starts_with(raw, "CTRL;;EVENT;;")
+    return: bridge_event(bridge_fields(raw, 8))
   if: starts_with(raw, "CTRL;;") or starts_with(raw, "CHANSYS;;")
     return: 0
   if: starts_with(raw, "CHANMSG;;")
@@ -160,9 +217,65 @@ fn bridge_relay_channel(fields ptr) -> int:
   if: json_size(fields) < 7 or bridge_field(fields, 1) == "DISCORD"
     return: 0
   set wanted: text_lower(cfg_text("chat_bridge.mc_channel_id"))
+  # Not everybody in the game can read this one, for example a staff channel.
+  if: wanted == "" and ends_with(bridge_field(fields, 1), "#limited")
+    return: 0
   if: wanted != "" and text_lower(bridge_decode(bridge_field(fields, 5))) != wanted
     return: 0
-  return: bridge_post(bridge_decode(bridge_field(fields, 4)), bridge_plain(bridge_decode(bridge_field(fields, 6))))
+  set player: bridge_decode(bridge_field(fields, 4))
+  set text: bridge_plain(bridge_decode(bridge_field(fields, 6)))
+  # The line of the game starts with the channel, the rank and the name.
+  set at: text_find(text, player + ": ", 0)
+  if: player != "" and at >= 0
+    set text: text_sub(text, at + text_size(player) + 2, -1)
+  return: bridge_post(player, text)
+
+# Joins, quits, deaths and so on, from OEssentials:
+# CTRL;;EVENT;;server id;;uuid;;kind;;server;;player;;text
+fn bridge_event(fields ptr) -> int:
+  if: not cfg_flag("chat_bridge.events") or json_size(fields) < 8
+    return: 0
+  set server: bridge_decode(bridge_field(fields, 5))
+  set player: bridge_decode(bridge_field(fields, 6))
+  set text: bridge_decode(bridge_field(fields, 7))
+  set colour: 5763719
+  switch: bridge_field(fields, 4)
+    case "JOIN":
+      set text: tr1("mc_event_join", "player", player)
+    case "FIRST_JOIN":
+      set text: tr1("mc_event_first_join", "player", player)
+      set colour: 16705372
+    case "QUIT":
+      set text: tr1("mc_event_quit", "player", player)
+      set colour: 15548997
+    case "DEATH":
+      set colour: 9807270
+    case "ADVANCEMENT":
+      set text: tr2("mc_event_advancement", "player", player, "advancement", text)
+      set colour: 15844367
+    case "START":
+      set text: tr1("mc_event_start", "server", server)
+    case "STOP":
+      set text: tr1("mc_event_stop", "server", server)
+      set colour: 15548997
+    default:
+      return: 0
+  if: text == ""
+    return: 0
+  set icon: ""
+  if: player != "" and regex_test("^[0-9a-fA-F-]{36}$", bridge_field(fields, 3))
+    set icon: "https://mc-heads.net/avatar/" + bridge_field(fields, 3) + "/64"
+  # Nothing in an author line is formatted or mentions anyone.
+  set embed: discord_embed("", "", colour)
+  call: discord_embed_author(embed, text_sub_runes(text, 0, 256), icon)
+  if: player != "" and server != ""
+    call: discord_embed_footer(embed, server)
+  set message: json_object()
+  call: discord_add_embed(message, embed)
+  set sent: discord_send_message(first_text(cfg_text("chat_bridge.events_channel_id"), cfg_text("chat_bridge.channel_id")), message)
+  if: not discord_ok(sent)
+    call: log_line("ERROR", "chatbridge event send error: " + discord_error(sent))
+  return: discord_ok(sent)
 
 fn bridge_post(player string, text string) -> int:
   if: player == "" or text == ""
