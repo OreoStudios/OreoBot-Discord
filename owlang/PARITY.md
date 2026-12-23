@@ -30,7 +30,7 @@ scenario lists the differences below as the tests see them.
 | Change | Go bot | Scenario |
 | --- | --- | --- |
 | Stripe charges currencies without cents as they are | ¥5000 was charged as ¥500000 | `owner_protection`, `payments_test` |
-| Stripe amounts are rounded to the cent | cut, so 19.99 could be charged as 19.98 | `invoices`, `payments_test` |
+| Stripe amounts are rounded to the cent | cut, so 19.99 could be charged as 19.98 | `invoices`, `payments_polling`, `payments_test` |
 | Only administrators and the commission staff roles can use "Issue invoice" | everyone in the channel could, the client and the freelancer too | `owner_protection` |
 | Without `github.webhook_secret` GitHub deliveries are refused with 403 | anyone who reached the port could post notifications | `owner_protection` |
 | Direct playback cannot open addresses inside the bot's network, also not through a redirect, a playlist or a name that points there; `music.direct.allowed_hosts` lists exceptions such as `"radio.lan"` or `"10.0.0.5:8000"` | anyone in a voice channel could make the bot open them | `music_inside`, `music_test` |
