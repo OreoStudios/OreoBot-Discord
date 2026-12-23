@@ -30,6 +30,7 @@ scenario lists the differences below as the tests see them.
 | Change | Go bot | Scenario |
 | --- | --- | --- |
 | Stripe charges currencies without cents as they are | ¥5000 was charged as ¥500000 | `owner_protection`, `payments_test` |
+| Stripe amounts are rounded to the cent | cut, so 19.99 could be charged as 19.98 | `invoices`, `payments_test` |
 | Only administrators and the commission staff roles can use "Issue invoice" | everyone in the channel could, the client and the freelancer too | `owner_protection` |
 | Without `github.webhook_secret` GitHub deliveries are refused with 403 | anyone who reached the port could post notifications | `owner_protection` |
 | Direct playback cannot open addresses inside the bot's network, also not through a redirect, a playlist or a name that points there; `music.direct.allowed_hosts` lists exceptions such as `"radio.lan"` or `"10.0.0.5:8000"` | anyone in a voice channel could make the bot open them | `music_inside`, `music_test` |
@@ -91,8 +92,6 @@ These are off unless the configuration asks for them, except the last two.
 These look like mistakes in the Go bot. They were kept because changing them
 changes what people pay or may do:
 
-- Stripe amounts are cut to the cent instead of rounded: 19.99 can be charged
-  as 19.98.
 - Moderation commands rely on Discord's command permissions only.
 - `/invoice list`, `/mc linked` and other lists fail once they pass 2000
   characters.

@@ -10,13 +10,13 @@ fn stripe_pair(name string, value string) -> string:
 
 # The amount in the unit Stripe expects (docs.stripe.com/currencies): cents, or
 # whole units for a currency without them. ISK and UGX have none either, but
-# Stripe still wants two zeros. As in Go cents are cut, not rounded.
+# Stripe still wants two zeros. Rounded: 19.99 * 100 is a little less than 1999.
 fn stripe_amount(total float, currency string) -> string:
   if: list_has(text_split("BIF CLP DJF GNF JPY KMF KRW MGA PYG RWF VND VUV XAF XOF XPF", " "), text_upper(currency))
     return: text_fixed(total, 0)
   if: list_has(text_split("ISK UGX", " "), text_upper(currency))
     return: text_fixed(total, 0) + "00"
-  return: gateway_whole(total * 100.0)
+  return: text_fixed(total * 100.0, 0)
 
 # Returns {id, url} or {error}.
 fn stripe_create(invoice ptr) -> ptr:

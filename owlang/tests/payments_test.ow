@@ -38,6 +38,7 @@ fn test_stripe_amounts() -> int:
   call: same(stripe_amount(5000.0, "JPY") + " " + stripe_amount(5000.0, "jpy") + " " + stripe_amount(1000.0 * 1.15, "KRW"), "5000 5000 1150", "no cents")
   call: same(stripe_amount(5.0, "ISK") + " " + stripe_amount(5.4, "UGX"), "500 500", "no cents, two zeros")
   call: same(stripe_amount(50.0, "EUR") + " " + stripe_amount(1234.5, "usd") + " " + stripe_amount(10.0, "HUF"), "5000 123450 1000", "cents")
+  call: same(stripe_amount(19.99, "EUR") + " " + stripe_amount(1.15, "EUR") + " " + stripe_amount(0.29, "USD") + " " + stripe_amount(19.99 * 1.029, "EUR") + " " + stripe_amount(20.561, "EUR"), "1999 115 29 2057 2056", "rounded to the cent")
   return: 0
 
 fn test_coinbase() -> int:
@@ -83,7 +84,7 @@ fn test_numbers() -> int:
   call: same(crypto_amount("BTC", 0.000000001), "0.00", "dust")
   call: same(crypto_amount("USDC", 49.999), "50.00", "usdc rounds")
   call: same(crypto_amount("usdc", 12.5), "12.50", "usdc")
-  call: same(gateway_whole(19.99 * 100.0) + " " + gateway_whole(0.29 * 100.0) + " " + gateway_whole(50.0 * 100.0), "1998 28 5000", "cents are cut as in Go")
+  call: same(gateway_whole(19.99 * 100.0) + " " + gateway_whole(0.29 * 100.0) + " " + gateway_whole(50.0 * 100.0), "1998 28 5000", "the part before the point")
   call: same(gateway_whole(3000000000.75) + " " + gateway_whole(-0.5), "3000000000 0", "beyond 32 bits")
   call: same(invoice_tag(7) + " " + invoice_tag(12345), "INV-0007 INV-12345", "tags")
   return: 0
