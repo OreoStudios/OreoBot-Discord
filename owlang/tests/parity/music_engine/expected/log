@@ -74,15 +74,11 @@ STEP wait 5000
 STEP slash loop {"mode":"off"}
 {"route":"POST /interactions/500000000000000020/token20/callback","body":"{\"type\":4,\"data\":{\"content\":\"➡️ Repeat is off.\"}}","reason":""}
 STEP music length 5.8 6.4
-{"route":"GATEWAY 4","body":"{\"guild_id\":\"300000000000000001\",\"channel_id\":null,\"self_mute\":true,\"self_deaf\":true}","reason":null,"sent_as":" null"}
 {"route":"LENGTH","body":"{\"seconds\":\"between 5.8 and 6.4\",\"bad\":0,\"gaps\":0,\"ffmpeg\":[\"start volume=0.20\"]}","reason":null,"sent_as":" null"}
 STEP slash loop {"mode":"queue"}
 {"route":"POST /interactions/500000000000000021/token21/callback","body":"{\"type\":4,\"data\":{\"content\":\"🔁 Repeating the queue.\"}}","reason":""}
 STEP slash play {"query":"http://127.0.0.1:8099/twenty.wav"}
 {"route":"POST /interactions/500000000000000022/token22/callback","body":"{\"type\":5}","reason":""}
-{"route":"GATEWAY 4","body":"{\"guild_id\":\"300000000000000001\",\"channel_id\":\"450000000000000001\",\"self_mute\":false,\"self_deaf\":false}","reason":null,"sent_as":" null"}
-{"route":"VOICE 0","body":"{\"server_id\":\"300000000000000001\",\"user_id\":\"100\",\"session_id\":\"voice-session-2\",\"token\":\"voice-token-2\",\"max_dave_protocol_version\":1}","reason":null,"sent_as":" null"}
-{"route":"VOICE 1","body":"{\"protocol\":\"udp\",\"data\":{\"address\":\"127.0.0.1\",\"port\":\"any\",\"mode\":\"aead_aes256_gcm_rtpsize\"}}","reason":null,"sent_as":" null"}
 {"route":"POST /webhooks/100/token22?wait=true","body":"{\"embeds\":[{\"title\":\"🎶 Now Playing\",\"description\":\"**[twenty.wav](http://127.0.0.1:8099/twenty.wav)**\\nDuration: `0:20` | Requested by: listener\\nBackend: `direct`\",\"color\":1947988}]}","reason":""}
 STEP wait 1000
 STEP slash play {"query":"http://127.0.0.1:8099/ten.wav"}
@@ -108,7 +104,7 @@ STEP music heard
 STEP slash play {"query":"http://127.0.0.1:8099/three.wav"}
 {"route":"POST /interactions/500000000000000030/token30/callback","body":"{\"type\":5}","reason":""}
 {"route":"GATEWAY 4","body":"{\"guild_id\":\"300000000000000001\",\"channel_id\":\"450000000000000001\",\"self_mute\":false,\"self_deaf\":false}","reason":null,"sent_as":" null"}
-{"route":"VOICE 0","body":"{\"server_id\":\"300000000000000001\",\"user_id\":\"100\",\"session_id\":\"voice-session-3\",\"token\":\"voice-token-3\",\"max_dave_protocol_version\":1}","reason":null,"sent_as":" null"}
+{"route":"VOICE 0","body":"{\"server_id\":\"300000000000000001\",\"user_id\":\"100\",\"session_id\":\"voice-session-2\",\"token\":\"voice-token-2\",\"max_dave_protocol_version\":1}","reason":null,"sent_as":" null"}
 {"route":"VOICE 1","body":"{\"protocol\":\"udp\",\"data\":{\"address\":\"127.0.0.1\",\"port\":\"any\",\"mode\":\"aead_aes256_gcm_rtpsize\"}}","reason":null,"sent_as":" null"}
 {"route":"POST /webhooks/100/token30?wait=true","body":"{\"embeds\":[{\"title\":\"🎶 Now Playing\",\"description\":\"**[three.wav](http://127.0.0.1:8099/three.wav)**\\nDuration: `0:03` | Requested by: listener\\nBackend: `direct`\",\"color\":1947988}]}","reason":""}
 STEP music audio
