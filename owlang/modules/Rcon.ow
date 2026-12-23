@@ -1,0 +1,160 @@
+import "Common.ow"
+
+# Minecraft RCON client: one connection, used by one task at a time.
+global rcon_host string: ""
+global rcon_port int: 0
+global rcon_password string: ""
+global rcon_ready int: 0
+global rcon_socket ptr: native_null()
+global rcon_last_id int: 0
+# "" after a success, otherwise the reason of the last failure.
+global rcon_error string: ""
+
+# Call once; connects only when asked to.
+fn rcon_setup(host string, port int, password string) -> int:
+  set rcon_host: first_text(host, "localhost")
+  set rcon_port: port
+  set rcon_password: password
+  set rcon_ready: 1
+  return: rcon_unlock()
+
+# The queue holds one token while nobody uses the connection.
+fn rcon_lock() -> int:
+  call: queue_pop("rcon-free", -1.0)
+  return: 1
+
+fn rcon_unlock() -> int:
+  return: queue_push("rcon-free", "1")
+
+# Returns 1 when connected and logged in. Does nothing when it already is.
+fn rcon_connect() -> int:
+  call: rcon_lock()
+  set rcon_error: ""
+  set ok: 1
+  if: rcon_socket == native_null()
+    set ok: rcon_login("rcon connect: ", "rcon auth send: ", "rcon auth failed: invalid password")
+  call: rcon_unlock()
+  return: ok
+
+fn rcon_connected() -> int:
+  call: rcon_lock()
+  set up: rcon_socket != native_null()
+  call: rcon_unlock()
+  return: up
+
+# Runs a command and returns what the server answered. A lost connection is
+# opened again once; check rcon_error afterwards.
+fn rcon_command(command string) -> string:
+  call: rcon_lock()
+  set answer: rcon_run(command)
+  call: rcon_unlock()
+  return: answer
+
+# ---- everything below needs the lock ----
+
+fn rcon_drop() -> int:
+  if: rcon_socket != native_null()
+    call: sock_close(rcon_socket)
+    set rcon_socket: native_null()
+  return: 0
+
+# The three texts introduce the possible failures.
+fn rcon_login(no_server string, no_answer string, refused string) -> int:
+  set rcon_socket: tcp_connect(rcon_host, rcon_port, 5000)
+  if: rcon_socket == native_null()
+    set rcon_error: no_server + sock_error()
+    return: 0
+  set packet: native_null()
+  if: rcon_send(3, rcon_password) > 0
+    set packet: rcon_packet(10000.0)
+  if: packet == native_null()
+    set rcon_error: no_answer + rcon_error
+    call: rcon_drop()
+    return: 0
+  if: blob_int(packet, 0, 4, 0) == -1
+    set rcon_error: refused
+    call: rcon_drop()
+    return: 0
+  return: 1
+
+fn rcon_run(command string) -> string:
+  set rcon_error: ""
+  if: rcon_socket == native_null()
+    set rcon_error: "not connected"
+    return: ""
+  set answer: rcon_ask(command)
+  if: answer == native_null()
+    set first_error: rcon_error
+    call: rcon_drop()
+    if: not rcon_login("", "", "auth failed")
+      set rcon_error: "rcon reconnect failed: " + rcon_error + " (original: " + first_error + ")"
+      return: ""
+    set answer: rcon_ask(command)
+    if: answer == native_null()
+      return: ""
+  set rcon_error: ""
+  return: blob_as_text(answer)
+
+# Returns the packet's id, 0 on failure.
+fn rcon_send(kind int, body string) -> int:
+  set rcon_last_id: rcon_last_id + 1
+  set packet: blob_new()
+  call: blob_append_int(packet, text_size(body) + 10, 4, 0)
+  call: blob_append_int(packet, rcon_last_id, 4, 0)
+  call: blob_append_int(packet, kind, 4, 0)
+  call: blob_append_text(packet, body)
+  call: blob_append_int(packet, 0, 2, 0)
+  if: sock_send(rcon_socket, packet) != 0
+    set rcon_error: sock_error()
+    return: 0
+  return: rcon_last_id
+
+# The next packet without its length: id, kind, body, two zero bytes.
+fn rcon_packet(timeout_ms float) -> ptr:
+  set head: sock_receive(rcon_socket, 4, 1, timeout_ms)
+  if: head == native_null()
+    set rcon_error: sock_error()
+    return: native_null()
+  set size: blob_int(head, 0, 4, 0)
+  # The server cuts answers at 4096 characters, each up to 3 bytes long.
+  if: size < 10 or size > 12298
+    set rcon_error: "invalid packet length: " + size
+    return: native_null()
+  set packet: sock_receive(rcon_socket, size, 1, timeout_ms)
+  if: packet == native_null()
+    set rcon_error: sock_error()
+  return: packet
+
+fn rcon_body(packet ptr) -> ptr:
+  return: blob_slice(packet, 8, blob_size(packet) - 10)
+
+# The whole answer, native_null() on failure. A full packet means that more may
+# follow: the server answers requests in order, so the answer to a second,
+# meaningless request marks the end.
+fn rcon_ask(command string) -> ptr:
+  set id: rcon_send(2, command)
+  if: id == 0
+    return: native_null()
+  set packet: rcon_packet(10000.0)
+  # Late packets of an earlier answer are not ours.
+  while: packet != native_null()
+    set from: blob_int(packet, 0, 4, 0)
+    if: from <= 0 or from >= id
+      break
+    set packet: rcon_packet(10000.0)
+  if: packet == native_null()
+    return: native_null()
+  set answer: rcon_body(packet)
+  if: blob_size(answer) < 4096
+    return: answer
+  set marker: rcon_send(0, "")
+  while: marker != 0 and blob_size(answer) < 1048576
+    set packet: rcon_packet(2000.0)
+    if: packet == native_null()
+      break
+    set from: blob_int(packet, 0, 4, 0)
+    if: from == marker
+      break
+    if: from == id
+      call: blob_append(answer, rcon_body(packet))
+  return: answer

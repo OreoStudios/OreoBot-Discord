@@ -1,0 +1,293 @@
+{
+  "guild_id": "300000000000000001",
+  "commissions_runtime": {
+    "enabled": true,
+    "commission_counter": 0,
+    "invoice_counter": 15,
+    "open_commissions": {},
+    "services": [],
+    "invoices": [
+      {
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "number": 1,
+        "amount": 10,
+        "paypal_invoice_id": "P-PAID"
+      },
+      {
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "number": 2,
+        "amount": 11,
+        "paypal_invoice_id": "P-MARKED"
+      },
+      {
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "number": 3,
+        "amount": 12,
+        "paypal_invoice_id": "P-PART"
+      },
+      {
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "number": 4,
+        "amount": 13,
+        "paypal_invoice_id": "P-500"
+      },
+      {
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "number": 5,
+        "amount": 14,
+        "stripe_session_id": "S-PAID"
+      },
+      {
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "number": 6,
+        "amount": 15,
+        "stripe_session_id": "S-OPEN"
+      },
+      {
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "number": 7,
+        "amount": 16,
+        "stripe_session_id": "S-PAID",
+        "voided": true
+      },
+      {
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": true,
+        "number": 8,
+        "amount": 17,
+        "stripe_session_id": "S-PAID"
+      },
+      {
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "number": 9,
+        "amount": 18,
+        "coinbase_crypto_payments": [
+          {
+            "asset": "BTC",
+            "address": "addrexact",
+            "address_id": "exact",
+            "account_id": "acc",
+            "amount": "0.01"
+          }
+        ]
+      },
+      {
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "number": 10,
+        "amount": 19,
+        "coinbase_crypto_payments": [
+          {
+            "asset": "BTC",
+            "address": "addrunder",
+            "address_id": "under",
+            "account_id": "acc",
+            "amount": "1.00"
+          }
+        ]
+      },
+      {
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "number": 11,
+        "amount": 20,
+        "coinbase_crypto_payments": [
+          {
+            "asset": "BTC",
+            "address": "addrtolerated",
+            "address_id": "tolerated",
+            "account_id": "acc",
+            "amount": "1.00"
+          }
+        ]
+      },
+      {
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "number": 12,
+        "amount": 21,
+        "coinbase_crypto_payments": [
+          {
+            "asset": "BTC",
+            "address": "addrover",
+            "address_id": "over",
+            "account_id": "acc",
+            "amount": "1.00"
+          }
+        ]
+      },
+      {
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "number": 13,
+        "amount": 22,
+        "coinbase_crypto_payments": [
+          {
+            "asset": "BTC",
+            "address": "addrpending",
+            "address_id": "pending",
+            "account_id": "acc",
+            "amount": "1.00"
+          }
+        ]
+      },
+      {
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "number": 14,
+        "amount": 23,
+        "coinbase_crypto_payments": [
+          {
+            "asset": "BTC",
+            "address": "addrbroken",
+            "address_id": "broken",
+            "account_id": "acc",
+            "amount": "1.00"
+          },
+          {
+            "asset": "USDC",
+            "address": "addrparts",
+            "address_id": "parts",
+            "account_id": "acc",
+            "amount": "30.00"
+          }
+        ]
+      },
+      {
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "number": 15,
+        "amount": 24,
+        "coinbase_crypto_payments": [
+          {
+            "asset": "BTC",
+            "address": "addrexact",
+            "address_id": "exact",
+            "account_id": "acc",
+            "amount": "0.00"
+          },
+          {
+            "asset": "BTC",
+            "address": "addrexact",
+            "address_id": "exact",
+            "account_id": "acc",
+            "amount": "x"
+          }
+        ]
+      }
+    ]
+  }
+}

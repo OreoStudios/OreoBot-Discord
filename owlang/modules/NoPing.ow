@@ -1,0 +1,115 @@
+import "Guard.ow"
+
+# Removes messages that ping protected roles or their members, and /noping.
+
+fn noping_commands(commands ptr) -> int:
+  set command: discord_command(commands, "noping", "Manage who can ping protected users/roles", "8")
+  set sub: discord_option(command, 1, "whitelist", "Allow a user to ping protected users/roles", 0)
+  call: discord_option(sub, 6, "user", "User to allow", 1)
+  set sub: discord_option(command, 1, "blacklist", "Remove a user from the no-ping whitelist", 0)
+  call: discord_option(sub, 6, "user", "User to block again", 1)
+  call: discord_option(command, 1, "list", "List users currently allowed to ping protected users/roles", 0)
+  return: 0
+
+fn noping_enabled() -> int:
+  return: cfg_flag("no_ping.enabled") and json_size(cfg("no_ping.protected_roles")) > 0
+
+fn noping_start() -> int:
+  if: not noping_enabled()
+    return: 0
+  return: log_line("INFO", "noping active protected_roles=" + json_size(cfg("no_ping.protected_roles")) + " bypass_roles=" + json_size(cfg("no_ping.bypass_roles")))
+
+# ---- messages ----
+
+fn noping_bypass_users(guild string) -> ptr:
+  return: json_get(json_get(guild_state(guild), "no_ping"), "bypass_users")
+
+fn noping_message(event ptr) -> int:
+  set guild: guild_of(event)
+  if: not noping_enabled() or json_flag(noping_bypass_users(guild), actor_id(event))
+    return: 0
+  set bypass: cfg("no_ping.bypass_roles")
+  if: json_size(bypass) > 0 and guard_match(guard_roles(event), bypass) != ""
+    return: 0
+  set protected: cfg("no_ping.protected_roles")
+  set role: guard_match(json_get(event, "mention_roles"), protected)
+  set people: json_get(event, "mentions")
+  set i: 0
+  while: role == "" and i < json_size(people)
+    set person: json_item(people, i)
+    if: json_string(person, "id") != actor_id(event)
+      set role: guard_match(noping_roles_of(guild, person), protected)
+    set i: i + 1
+  if: role == ""
+    return: 0
+  return: noping_trigger(event, first_text(json_string(discord_role(guild, role), "name"), role))
+
+# Discord sends the roles along with a mention; ask for them when it did not.
+fn noping_roles_of(guild string, person ptr) -> ptr:
+  set member: json_get(person, "member")
+  if: json_kind(member) != "object"
+    set member: discord_fetch_member(guild, json_string(person, "id"))
+  return: json_get(member, "roles")
+
+fn noping_trigger(event ptr, role string) -> int:
+  if: cfg_flag("no_ping.delete_message")
+    call: guard_delete(event)
+  set text: first_text(cfg_text("no_ping.message"), "{user} You are not allowed to ping **{role}**!")
+  call: send_temp(json_string(event, "channel_id"), fill(fill(text, "user", mention(actor_id(event))), "role", role), 8)
+  if: mod_log_channel(guild_of(event)) == ""
+    return: 0
+  set embed: guard_log(event, "NoPing: Message Deleted", 16753920)
+  call: discord_embed_field(embed, "Protected Role Pinged", role, 1)
+  call: guard_log_content(embed, event, "*(no text content)*")
+  return: guard_log_send(embed, event, native_null())
+
+# ---- /noping ----
+
+fn noping_slash(event ptr) -> int:
+  if: not is_admin(event)
+    return: respond(event, "You do not have permission to use this command.", 1)
+  set sub: discord_subcommand(event)
+  switch: sub
+    case "":
+      return: respond(event, "Use `/noping whitelist`, `/noping blacklist`, or `/noping list`.", 1)
+    case "whitelist":
+      return: noping_allow(event, 1)
+    case "blacklist":
+      return: noping_allow(event, 0)
+    case "list":
+      return: noping_list(event)
+    default:
+      return: respond(event, "Unknown no-ping subcommand.", 1)
+
+fn noping_allow(event ptr, allowed int) -> int:
+  set guild: guild_of(event)
+  set user: discord_option_text(event, "user", "")
+  set users: noping_bypass_users(guild)
+  set before: json_flag(users, user)
+  if: allowed
+    call: json_set_bool(users, user, 1)
+  else:
+    call: json_remove(users, user)
+  set problem: guild_save(guild)
+  if: problem != ""
+    return: respond(event, "Failed to save no-ping whitelist: `" + problem + "`", 1)
+  if: allowed and before
+    return: respond(event, mention(user) + " is already allowed to ping protected users/roles.", 1)
+  if: allowed
+    return: respond(event, mention(user) + " can now ping protected users/roles.", 1)
+  if: not before
+    return: respond(event, mention(user) + " was not on the no-ping whitelist.", 1)
+  return: respond(event, mention(user) + " can no longer ping protected users/roles.", 1)
+
+fn noping_list(event ptr) -> int:
+  set users: noping_bypass_users(guild_of(event))
+  set names: json_keys(users)
+  set ids: json_array()
+  set i: 0
+  while: i < json_size(names)
+    if: json_flag(users, json_as_text(json_item(names, i)))
+      call: json_push(ids, json_item(names, i))
+    set i: i + 1
+  if: json_size(ids) == 0
+    return: respond(event, "No users are currently whitelisted for no-ping.", 1)
+  return: respond(event, "No-ping whitelist:\n<@" + text_join(guard_sorted(ids), ">\n<@") + ">", 1)

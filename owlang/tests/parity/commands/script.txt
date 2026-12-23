@@ -1,0 +1,3 @@
+commands
+# Every command of every feature, registered at start.
+wait 3000

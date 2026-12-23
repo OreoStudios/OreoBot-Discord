@@ -27,9 +27,13 @@
     "ban_sync": false,
     "channel_id": "",
     "enabled": false,
+    "events": true,
+    "events_channel_id": "",
     "mc_channel_id": "",
     "mod_sync": false,
-    "rabbitmq_uri": ""
+    "rabbitmq_uri": "",
+    "websocket_port": 0,
+    "websocket_token": ""
   },
   "commissions": {
     "_comment_legal": "Shown as a legal notice at the bottom of invoices. Leave empty to omit. Newlines (\\n) are supported. Example for a French sole trader below.",
@@ -108,6 +112,7 @@
   "minecraft": {
     "enabled": false,
     "link_backend": "",
+    "oessentials": true,
     "rcon_ip": "localhost",
     "rcon_password": "PUT_RCON_PASSWORD_HERE",
     "rcon_port": 25575

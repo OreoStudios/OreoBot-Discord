@@ -1,0 +1,102 @@
+import "../modules/Common.ow"
+
+# Unit tests of configuration, guild files, storage, language and text helpers.
+# Run in an empty directory.
+global failures int: 0
+
+fn check(ok int, what string) -> int:
+  if: not ok
+    set failures: failures + 1
+    print: "FAIL " + what
+  return: ok
+
+fn same(got string, want string, what string) -> int:
+  return: check(got == want, what + ": got [" + got + "], want [" + want + "]")
+
+fn test_config() -> int:
+  call: same(config_load("missing.json"), "open missing.json: no such file or directory", "missing file")
+  call: file_write("bad.json", "[1]")
+  call: same(config_load("bad.json"), "bad.json is not valid JSON", "wrong kind")
+  call: file_write("config.json", "{\"discord\":{\"token\":\"t\"},\"music\":{\"max_queue_size\":7},\"tickets\":{\"staff_roles\":\"300000000000000001, x,300000000000000002\",\"categories\":[{\"id\":\"a\"}]},\"commissions\":{\"panel_channel\":\"PUT_ID_HERE\"},\"link_filter\":{\"whitelist_domains\":[\"a.com\"]},\"moderation\":{\"mod_log_channel\":\"1\"}}")
+  call: same(config_load("config.json"), "", "valid file")
+  call: same(cfg_text("discord.token"), "t", "nested text")
+  call: check(cfg_int("music.max_queue_size") == 7, "a given value wins")
+  call: check(cfg_int("music.default_volume") == 50 and cfg_int("tickets.max_open_per_user") == 1, "defaults")
+  call: same(cfg_text("music.lavalink.password") + cfg_text("database.driver"), "youshallnotpasssqlite", "default texts")
+  call: check(cfg("a.b.c") == native_null() and cfg_text("discord.token.x") == "", "absent paths")
+  call: check(cfg_flag_on("none") and not cfg_flag("none"), "absent flags")
+  return: same(commission_panel_channel("300000000000000001"), "", "a placeholder is not a channel")
+
+fn test_guild() -> int:
+  set id: "300000000000000009"
+  call: file_write(guild_path(id), "{\"guild_id\":\"300000000000000009\",\"future_key\":{\"a\":[1,2.5]},\"mod_log_channel_override\":\"22\",\"ticket_runtime\":{\"extra_categories\":[{\"id\":\"b\"}]},\"link_filter\":{\"extra_whitelist_domains\":[\"b.com\"]}}")
+  call: check(guild_load_all() == 1, "load all")
+  call: same(mod_log_channel(id), "22", "a guild overrides config.json")
+  call: same(mod_log_channel("300000000000000008"), "1", "other guilds do not")
+  call: check(json_size(ticket_categories(id)) == 2 and json_size(linkfilter_domains(id)) == 2, "lists are joined")
+  call: check(json_size(ticket_staff_roles(id)) == 2, "role ids")
+  call: json_set_int(json_get(guild_state(id), "invite_counts"), "5", 3)
+  call: same(guild_save(id), "", "save")
+  set saved: json_parse(file_text(guild_path(id), 0))
+  call: same(json_write(json_get(saved, "future_key"), 0), "{\"a\":[1,2.5]}", "unknown keys survive")
+  call: check(json_number(json_get(saved, "invite_counts"), "5") == 3, "the change is stored")
+  # A damaged file is kept, not overwritten.
+  call: file_write(guild_path("300000000000000007"), "{broken")
+  call: guild_state("300000000000000007")
+  call: guild_save("300000000000000007")
+  set kept: 0
+  set files: file_list("data/guilds")
+  set i: 0
+  while: i < json_size(files)
+    if: contains(json_as_text(json_item(files, i)), "unreadable")
+      set kept: same(file_text("data/guilds/" + json_as_text(json_item(files, i)), 0), "{broken", "damaged file")
+    set i: i + 1
+  return: check(kept, "the damaged file was kept")
+
+# The same answers from both drivers.
+fn test_store(driver string) -> int:
+  call: cfg_set("database.driver", json_text(driver))
+  call: same(store_open(), "", driver + " opens")
+  call: check(store_add_warning("g", "u", "m", "it's \"bad\"; DROP TABLE warnings;", "t1") and store_add_warning("g", "u", "m", "é", "t2") and store_add_warning("g", "v", "m", "x", "t3"), driver + " stores warnings")
+  call: check(json_size(store_warnings("g", "u")) == 2 and json_size(store_warnings("h", "u")) == 0, driver + " separates users and guilds")
+  call: same(json_string(json_item(store_warnings("g", "u"), 0), "reason"), "it's \"bad\"; DROP TABLE warnings;", driver + " keeps text as it is")
+  call: store_clear_warnings("g", "u")
+  call: check(json_size(store_warnings("g", "u")) == 0 and json_size(store_warnings("g", "v")) == 1, driver + " clears one user")
+  set i: 0
+  while: i < 5
+    call: store_add_case("g", "u", "m", "ban", "r" + i, "", "t")
+    set i: i + 1
+  set cases: store_cases("g", "u", 3)
+  call: check(json_size(cases) == 3 and json_string(json_item(cases, 0), "reason") == "r4", driver + " lists the newest cases first")
+  call: store_close()
+  return: check(not store_ready(), driver + " closes")
+
+fn test_lang() -> int:
+  call: check(not lang_load("none.yml"), "no language file")
+  call: same(tr("channel_renamed") + tr("nothing"), "Channel renamed to `{name}`.{nothing}", "built-in text and unknown key")
+  call: file_write("lang.yml", "active_language: fr\nen:\n  a: \"A {x}\"\n  b: B\nfr:\n  a: \"Ah {x} {y}\"\n")
+  call: check(lang_load("lang.yml"), "language file")
+  call: same(tr2("a", "x", "1", "y", "{x}"), "Ah 1 {x}", "placeholders")
+  call: same(tr("b") + tr_in("fr", "b"), "{b}B", "only an explicit language falls back to English")
+  return: same(json_write(lang_available(), 0), "[\"en\",\"fr\"]", "languages")
+
+fn test_text() -> int:
+  call: check(parse_colour("#FF8800") == 16746496 and parse_colour("zz") == 0 and parse_colour("") == 0, "colours")
+  call: check(starts_with("éa", "é") and not starts_with("ea", "é") and ends_with("aé", "é") and not ends_with("a", "aé"), "parts of non-ASCII text")
+  call: same(link_host("https://user@WWW.Evil.com:443/a?b"), "evil.com", "host of a link")
+  call: same(json_write(find_urls("see https://a.com/x and b.org."), 0), "[\"https://a.com/x\",\"b.org\"]", "links in a text")
+  call: same(find_invite("join DISCORD.gg/abc now"), "DISCORD.gg/abc", "invite")
+  return: same(attachment_name("..\\..\\a/b.png") + attachment_name(" "), "b.pngattachment", "file names cannot leave their directory")
+
+main:
+  call: runtime_start()
+  call: test_config()
+  call: test_guild()
+  call: test_store("sqlite")
+  call: test_store("mongodb")
+  call: test_lang()
+  call: test_text()
+  if: failures == 0
+    print: "FOUNDATION_PASS"
+  call: pool_release(0)
+  call: process_exit(failures > 0)

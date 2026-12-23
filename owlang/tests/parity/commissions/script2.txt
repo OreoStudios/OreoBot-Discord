@@ -1,0 +1,14 @@
+# After a restart the open commission, its thread and the panel still work.
+scrub q\d{19}
+scrub [A-Z][a-z]{2} \d+, \d{4} \d\d:\d\d
+slash commission.list
+slash commission.panel
+channel 630000000000000004
+message 200000000000000003 still here
+channel 410000000000000004
+message 200000000000000002 me too
+button commission_ticket_lang:en
+answer POST /guilds/300000000000000001/channels 200 {"id":"410000000000000009","type":0}
+modal commission_form:logo {"details":"Another logo","budget":"$5","timeline":"soon","notes":""}
+button commission_close_confirm
+wait 4000

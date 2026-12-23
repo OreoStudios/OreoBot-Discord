@@ -1,0 +1,71 @@
+# Commands every server has, plus welcome, counting and invites.
+answer GET /guilds/300000000000000001 200 {"id":"300000000000000001","name":"Test Server","member_count":12,"approximate_member_count":12}
+answer GET /guilds/300000000000000001/roles 200 [{"id":"300000000000000001","name":"@everyone"},{"id":"500000000000000010","name":"boss"}]
+answer GET /guilds/300000000000000001/invites 200 [{"code":"abc","uses":1,"inviter":{"id":"200000000000000005"}}]
+answer GET /users/200000000000000007 200 {"id":"200000000000000007","username":"user07","discriminator":"0","avatar":""}
+answer GET /users/200000000000000005 200 {"id":"200000000000000005","username":"user05","discriminator":"0","avatar":""}
+event GUILD_CREATE {"id":"300000000000000001","name":"Test Server","owner_id":"9","member_count":12,"roles":[{"id":"300000000000000001","name":"@everyone","permissions":"0"},{"id":"500000000000000010","name":"boss","permissions":"0"}],"channels":[],"members":[],"presences":[],"voice_states":[]}
+
+slash say {"channel":{"channel":"400000000000000001"},"message":"Hello\\nworld"}
+answer POST /channels/400000000000000066/messages 403 {"message":"Missing Access","code":50001}
+slash say {"channel":{"channel":"400000000000000066"},"message":"x"}
+slash embed {"channel":{"channel":"400000000000000001"},"title":"T\\nU","description":"D\\nE","colour":"#ff8800","image":"https://e.com/i.png","thumbnail":"https://e.com/t.png","footer":"F","author":"A","author-icon":"https://e.com/x.png","url":"https://e.com"}
+slash embed {"channel":{"channel":"400000000000000001"},"title":"T","description":"D","colour":"nope","author-icon":"https://e.com/x.png"}
+slash renamechannel {"name":"  new-name "}
+slash renamechannel {"name":"   "}
+once PATCH /channels/400000000000000001 403 {"message":"Missing Permissions","code":50013}
+slash renamechannel {"name":"locked"}
+
+typing verify {"user":{"user":"200000000000000007"},"product":{"typing":"mod"}}
+typing verify {"user":{"user":"200000000000000007"},"product":{"typing":""}}
+slash verify {"user":{"user":"200000000000000007"},"product":"modelednpcs"}
+slash verify {"user":{"user":"200000000000000007"},"product":"other"}
+once PUT /guilds/300000000000000001/members/200000000000000007/roles/500000000000000002 403 {"message":"Missing Permissions","code":50013}
+slash verify {"user":{"user":"200000000000000007"},"product":"Essentials"}
+
+slash ip
+slash site
+slash nothing
+button gone
+modal gone {"a":"b"}
+
+# Not an administrator, then one through a configured role name.
+member {"user":{"id":"200000000000000002","username":"plain","discriminator":"0","avatar":""},"roles":["500000000000000099"],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+slash verify {"user":{"user":"200000000000000007"},"product":"Essentials"}
+slash resetinvites {"user":{"user":"200000000000000007"}}
+slash invites
+member {"user":{"id":"200000000000000002","username":"plain","discriminator":"0","avatar":"a_1234"},"roles":["500000000000000010"],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+slash verify {"user":{"user":"200000000000000007"},"product":"Essentials"}
+
+answer GET /guilds/300000000000000001/invites 200 [{"code":"abc","uses":2,"inviter":{"id":"200000000000000005"}},{"code":"new","uses":0}]
+event GUILD_MEMBER_ADD {"guild_id":"300000000000000001","user":{"id":"200000000000000007","username":"joe","discriminator":"1234","avatar":"abcd"},"roles":[],"joined_at":"2024-01-01T00:00:00Z"}
+answer GET /guilds/300000000000000001/invites 200 [{"code":"abc","uses":3,"inviter":{"id":"200000000000000005"}}]
+event GUILD_MEMBER_ADD {"guild_id":"300000000000000001","user":{"id":"200000000000000008","username":"bot","discriminator":"0","avatar":"","bot":true},"roles":[],"joined_at":"2024-01-01T00:00:00Z"}
+event GUILD_MEMBER_REMOVE {"guild_id":"300000000000000001","user":{"id":"200000000000000007","username":"joe","discriminator":"1234","avatar":"abcd"}}
+slash invites {"user":{"user":"200000000000000005"}}
+slash resetinvites {"user":{"user":"200000000000000005"}}
+
+channel 400000000000000004
+message 200000000000000011 1
+message 200000000000000011 2
+wait 8000
+message 200000000000000012 2
+message 200000000000000011 hello
+wait 8000
+message 200000000000000011 3
+wait 1000
+message 200000000000000012 9
+message 200000000000000011 1
+message 200000000000000012 2
+message 200000000000000011 3
+message 200000000000000012 4
+message 200000000000000011 5
+message 200000000000000012 +6
+message 200000000000000011 7
+message 200000000000000012 8
+message 200000000000000011 9
+message 200000000000000012 10
+channel 400000000000000001
+message 200000000000000012 11
+
+event MESSAGE_CREATE {"id":"700000000000000999","guild_id":"300000000000000001","channel_id":"400000000000000004","content":"11","author":{"id":"200000000000000090","username":"b","bot":true}}

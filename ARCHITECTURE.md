@@ -1,44 +1,46 @@
 # Architecture
 
-OreoBot is a modular monolith. Each top-level directory in `modules/` owns a
-capability; package imports within that module are implementation details.
-`main.go` is the composition root and wires the modules together.
+One native program, written in OWLang. `owlang/main.ow` reads the options and the
+configuration, opens the storage and connects to Discord. `owlang/modules/Bot.ow`
+says which feature handles which command, button and event; it is the only file
+that knows all features.
 
-Each module root has `doc.go` and `module_info.go`. Its `Descriptor`
-implements GoModulith's `module.Provider` and reports an ID, Go import path,
-description, version, dependencies, and exported contracts. This is the Go
-equivalent of the feature declaration in Java's `package-info.java`.
+## Layers
 
-## Modules
-
-| Module | Responsibility | Allowed module dependencies |
+| Layer | Where | What it does |
 | --- | --- | --- |
-| `antiscam` | Message risk scoring, OCR, phishing feeds, and moderation actions | `config`, `localization`, `persistence`, `shared` |
-| `config` | Configuration loading and typed settings | none |
-| `commissions` | Commission requests, quotes, and invoices | `config`, `localization`, `payments`, `persistence`, `tickets` |
-| `giveaways` | Giveaway creation, entries, timed endings, and rerolls | `config`, `localization`, `persistence`, `shared` |
-| `localization` | Language file loading and translation access | none |
-| `persistence` | JSON state and database access | `config` |
-| `shared` | Framework independent value helpers shared by features | none |
-| `minecraft` | RCON client | none |
-| `moderation` | Member moderation commands, warning records, and mod logs | `config`, `localization`, `persistence`, `shared` |
-| `tickets` | Support ticket commands, panels, channels, and transcripts | `config`, `localization`, `persistence` |
-| `music` | Playback and Lavalink integration | `config` |
-| `payments` | Payment orchestration, provider gateways, polling, and webhooks | `config`, `persistence` |
-| `discord` | Discord bot startup and remaining feature handlers | `antiscam`, `commissions`, `config`, `giveaways`, `localization`, `minecraft`, `moderation`, `music`, `payments`, `persistence`, `shared`, `tickets` |
+| Runtime | `native-system/` in [ow-lang](https://github.com/OW-Programing-Language/ow-lang) | tasks, HTTP, WebSocket, JSON, SQLite, and the optional parts for RabbitMQ, MongoDB and voice |
+| Discord | `native/` in [OWCord](https://github.com/OW-Programing-Language/OWCord) | gateway, REST with rate limits, cache, voice |
+| Base | `Config`, `Lang`, `Database`, `Backup`, `Common` | configuration and guild files, texts, warnings and cases, copies of the data, small helpers |
+| Features | the other files in `owlang/modules/` | see below |
 
-The dependency allowlist and cycle check live in `architecture_test.go` and
-use GoModulith's source analyzer. A module can only import other modules on its
-allowlist. Moderation, tickets, commissions, giveaways, and anti-scam now own
-their Discord adapters and command/event routing. Modules use `api/` for
-feature contracts, `domain/` for isolated business rules where they exist, and
-`infrastructure/` for Discord, storage, and provider integration. The remaining
-Discord handlers are shared features still awaiting extraction.
+`owlang/dependencies.lock.yml` pins the exact versions of the first two.
 
-## Useful GoModulith commands
+## Features
 
-```sh
-go run github.com/el211/GoModulith/cmd/gomodulith@v0.0.0-20261001095035-8bef35d50d71 verify -root . -dir modules
-go run github.com/el211/GoModulith/cmd/gomodulith@v0.0.0-20261001095035-8bef35d50d71 graph -root . -dir modules
-go run github.com/el211/GoModulith/cmd/gomodulith@v0.0.0-20261001095035-8bef35d50d71 docs -root . -dir modules
-```
+| Feature | Files |
+| --- | --- |
+| Moderation | `Moderation` |
+| Message protection | `Protection` connects `NoPing`, `LinkFilter` and `AntiScam`; they share `Guard` and `Links` |
+| Community | `Community` (welcome, counting, invites), `Roles`, `Utility`, `Giveaways` |
+| Tickets | `Tickets`, `TicketOverflow` |
+| Commissions | `Commissions` connects `CommissionChannel`, `CommissionQuotes` and `CommissionMessages`; they share `CommissionText` and `CommissionHelpers` |
+| Payments | `Invoices`, `Payments`, and the providers `PayPal`, `Stripe` and `Coinbase` on top of `Gateway` |
+| Minecraft | `Minecraft`, `Rcon`, `McLinks`, `ChatBridge` (RabbitMQ), `GameLink` (WebSocket server for OEssentials), `PlayerProfile` (profile pages, also live) |
+| GitHub | `Github` |
+| Music | `Music`, with the backends `DirectAudio` and `Lavalink`; they share `MusicText` |
+
+A feature imports the base and, where the table says so, its own helpers. Two
+features use another one: commissions use tickets and payments, and moderation
+tells Minecraft about mutes.
+
+## Rules
+
+- Every event handler runs as its own task. Only one task runs OWLang code at a
+  time, and another can take over only inside a call that waits (HTTP, sleep,
+  database server). So a value read before such a call may be outdated after it.
+- Functions that answer a command, button or form are called `<feature>_slash`,
+  `<feature>_component` and `<feature>_modal`. They return 1 when the name was theirs.
+- `config.json`, `lang.yml`, the files in `data/` and the database tables keep the
+  format of the Go bot.
+- Differences from the Go bot are listed in `owlang/PARITY.md` and checked by the tests.

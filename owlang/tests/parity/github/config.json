@@ -1,0 +1,9 @@
+{
+  "discord": {"token": "test-token", "guild_id": "300000000000000001"},
+  "github": {"enabled": true, "webhook_port": 8181, "webhook_secret": "hook-secret", "subscriptions": [
+    {"repo": "Owner/Repo", "channel_id": "400000000000000021", "events": ["push", "release", "pull_request", "create", "delete", "star"]},
+    {"repo": "owner/other", "channel_id": "400000000000000022", "events": ["push"]},
+    {"repo": "owner/repo", "channel_id": "400000000000000023", "events": []}
+  ]},
+  "database": {"driver": "sqlite"}
+}

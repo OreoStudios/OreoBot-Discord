@@ -1,0 +1,90 @@
+import "Links.ow"
+
+# What the message protections share: who is exempt, and the log they write.
+
+# Role ids of a message's author.
+fn guard_roles(event ptr) -> ptr:
+  if: json_kind(json_get(event, "member")) == "object"
+    return: json_get(json_get(event, "member"), "roles")
+  return: json_get(discord_fetch_member(guild_of(event), actor_id(event)), "roles")
+
+# First of the held roles that a config list names, "" when none is.
+fn guard_match(held ptr, listed ptr) -> string:
+  set i: 0
+  while: i < json_size(held)
+    set role: json_as_text(json_item(held, i))
+    set k: 0
+    while: k < json_size(listed)
+      if: role != "" and text_trim(json_as_text(json_item(listed, k)), "") == role
+        return: role
+      set k: k + 1
+    set i: i + 1
+  return: ""
+
+# Members with a role allowed to post links, and members who can manage
+# messages in the channel, are neither link filtered nor scanned for scams.
+fn guard_exempt(event ptr) -> int:
+  set allowed: linkfilter_roles(guild_of(event))
+  if: json_size(allowed) > 0 and guard_match(guard_roles(event), allowed) != ""
+    return: 1
+  set channel: json_string(event, "channel_id")
+  # Without the member and the channel the permissions are unknown.
+  if: json_kind(json_get(event, "member")) != "object" or discord_channel(channel) == native_null()
+    return: 0
+  set bits: discord_permissions(guild_of(event), channel, actor_id(event), guard_roles(event))
+  return: bits_has(bits, "8192") or bits_has(bits, "8")
+
+# Discord keeps the content of a forwarded message apart: read both as one.
+fn guard_unfold(event ptr) -> int:
+  set shots: json_get(event, "message_snapshots")
+  set i: 0
+  while: i < json_size(shots)
+    set inner: json_get(json_item(shots, i), "message")
+    set text: json_string(event, "content")
+    if: text != ""
+      set text: text + "\n"
+    call: json_set_text(event, "content", text + json_string(inner, "content"))
+    call: json_set(event, "attachments", list_join(json_get(event, "attachments"), json_get(inner, "attachments")))
+    set i: i + 1
+  return: 0
+
+# The warning a member sees for eight seconds.
+fn guard_warn(event ptr, text string) -> int:
+  return: send_temp(json_string(event, "channel_id"), text_replace(text, "{user}", mention(actor_id(event))), 8)
+
+fn guard_delete(event ptr) -> int:
+  return: discord_ok(discord_delete_message(json_string(event, "channel_id"), json_string(event, "id")))
+
+# ---- the log ----
+
+fn guard_log(event ptr, title string, colour int) -> ptr:
+  set embed: discord_embed(title, "", colour)
+  set author: actor_id(event)
+  call: discord_embed_field(embed, "Author", mention(author) + " - " + json_string(json_get(event, "author"), "username") + " (`" + author + "`)", 0)
+  call: discord_embed_field(embed, "Channel", "<#" + json_string(event, "channel_id") + ">", 1)
+  return: embed
+
+# Adds the message itself; empty: what to show when it has no text.
+fn guard_log_content(embed ptr, event ptr, empty string) -> int:
+  return: discord_embed_field(embed, "Message Content", embed_clip(first_text(json_string(event, "content"), empty)), 0)
+
+fn guard_log_send(embed ptr, event ptr, files ptr) -> int:
+  call: discord_embed_footer(embed, "Message ID: " + json_string(event, "id"))
+  call: discord_embed_now(embed)
+  set message: json_object()
+  call: discord_add_embed(message, embed)
+  return: discord_ok(discord_send_files(mod_log_channel(guild_of(event)), message, files))
+
+# Ids or domains in order, for the list commands.
+fn guard_sorted(items ptr) -> ptr:
+  set out: json_array()
+  set i: 0
+  while: i < json_size(items)
+    set at: json_size(out)
+    call: json_push(out, json_item(items, i))
+    while: at > 0 and text_compare(json_as_text(json_item(out, at - 1)), json_as_text(json_item(items, i))) > 0
+      call: json_put(out, at, json_item(out, at - 1))
+      set at: at - 1
+    call: json_put(out, at, json_item(items, i))
+    set i: i + 1
+  return: out

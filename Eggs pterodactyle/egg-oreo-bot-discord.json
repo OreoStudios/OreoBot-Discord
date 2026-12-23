@@ -5,7 +5,7 @@
                  "update_url":  null
              },
     "exported_at":  "2026-10-25T23:03:39+02:00",
-    "name":  "OreoBot - Go Discord Bot (Auto-Update)",
+    "name":  "OreoBot - Discord Bot (Auto-Update)",
     "author":  "support@oreostudios.info",
     "description":  "Downloads bot.bin + config.json from GitHub, installs ffmpeg + yt-dlp, then starts the bot.",
     "features":  [
@@ -20,7 +20,7 @@
     "startup":  "curl -L --fail --retry 3 -o ./bot.bin https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/latest/download/${BOT_FILE} \u0026\u0026 chmod +x ./bot.bin; pip3 install -U yt-dlp --break-system-packages 2\u003e/dev/null || curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o yt-dlp \u0026\u0026 chmod +x yt-dlp; ./bot.bin -config config.json",
     "config":  {
                    "files":  "{}",
-                   "startup":  "{\r\n    \"done\": \"[INFO] Starting bot\"\r\n}",
+                   "startup":  "{\r\n    \"done\": \"bot is running\"\r\n}",
                    "logs":  "{}",
                    "stop":  "^C"
                },

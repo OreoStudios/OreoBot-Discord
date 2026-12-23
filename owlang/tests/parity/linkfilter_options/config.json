@@ -1,0 +1,1 @@
+{"discord":{"token":"test-token","guild_id":"300000000000000001"},"permissions":{"admin_roles":["Boss"],"moderator_roles":[],"dj_roles":[]},"moderation":{},"database":{"driver":"sqlite"},"link_filter":{"enabled":true,"block_invites":false,"delete_message":false,"whitelist_domains":["discord.gg"],"message":"Config text {user}"}}

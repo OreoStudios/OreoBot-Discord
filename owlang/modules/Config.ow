@@ -1,0 +1,271 @@
+import "@owcord/native/Discord.ow"
+
+# config.json and the per-guild files in data/guilds. Both keep the Go bot's
+# format: unknown keys survive a save, so either bot can read the other's files.
+global config ptr: native_null()
+global guild_states ptr: native_null()
+
+# ---- config.json ----
+
+# Value at a dotted path such as "music.lavalink.port".
+fn cfg(path string) -> ptr:
+  set value: config
+  set parts: text_split(path, ".")
+  set i: 0
+  while: i < json_size(parts)
+    set value: json_get(value, json_as_text(json_item(parts, i)))
+    set i: i + 1
+  return: value
+
+fn cfg_text(path string) -> string:
+  return: json_as_text(cfg(path))
+
+fn cfg_int(path string) -> int:
+  return: json_as_int(cfg(path))
+
+fn cfg_float(path string) -> float:
+  return: json_as_float(cfg(path))
+
+fn cfg_flag(path string) -> int:
+  return: json_as_bool(cfg(path))
+
+# A flag that is on unless config.json says false.
+fn cfg_flag_on(path string) -> int:
+  return: cfg(path) == native_null() or cfg_flag(path)
+
+# Creates missing sections on the way. value is a JSON value.
+fn cfg_set(path string, value ptr) -> int:
+  set parts: text_split(path, ".")
+  set owner: config
+  set i: 0
+  while: i < json_size(parts) - 1
+    set owner: child_object(owner, json_as_text(json_item(parts, i)))
+    set i: i + 1
+  return: json_set(owner, json_as_text(json_item(parts, i)), value)
+
+fn cfg_default_text(path string, value string) -> int:
+  if: cfg_text(path) == ""
+    call: cfg_set(path, json_text(value))
+  return: 0
+
+# Returns "" or the reason the file cannot be used.
+fn config_load(path string) -> string:
+  if: not file_exists(path)
+    return: "open " + path + ": no such file or directory"
+  set doc: json_parse(file_text(path, 0))
+  if: json_kind(doc) != "object"
+    return: path + " is not valid JSON"
+  set config: json_retain(doc)
+  if: cfg_int("tickets.max_open_per_user") <= 0
+    call: cfg_set("tickets.max_open_per_user", json_int(1))
+  if: cfg_int("music.max_queue_size") <= 0
+    call: cfg_set("music.max_queue_size", json_int(100))
+  if: cfg_int("music.default_volume") <= 0
+    call: cfg_set("music.default_volume", json_int(50))
+  if: cfg_int("music.lavalink.port") == 0
+    call: cfg_set("music.lavalink.port", json_int(2333))
+  call: cfg_default_text("music.backend", "direct")
+  call: cfg_default_text("music.direct.ytdlp_path", "yt-dlp")
+  call: cfg_default_text("music.direct.ffmpeg_path", "ffmpeg")
+  call: cfg_default_text("music.lavalink.host", "localhost")
+  call: cfg_default_text("music.lavalink.password", "youshallnotpass")
+  call: cfg_default_text("database.driver", "sqlite")
+  call: cfg_default_text("database.sqlite.path", "data/bot.db")
+  return: ""
+
+# ---- JSON helpers ----
+
+fn child_object(owner ptr, key string) -> ptr:
+  if: json_kind(json_get(owner, key)) != "object"
+    call: json_set(owner, key, json_object())
+  return: json_get(owner, key)
+
+fn child_array(owner ptr, key string) -> ptr:
+  if: json_kind(json_get(owner, key)) != "array"
+    call: json_set(owner, key, json_array())
+  return: json_get(owner, key)
+
+# Position of a text in an array, -1 when absent.
+fn list_find(list ptr, value string) -> int:
+  set i: 0
+  while: i < json_size(list)
+    if: json_as_text(json_item(list, i)) == value
+      return: i
+    set i: i + 1
+  return: -1
+
+fn list_has(list ptr, value string) -> int:
+  return: list_find(list, value) >= 0
+
+# First object in an array whose key holds this text, native_null() when absent.
+fn list_by(list ptr, key string, value string) -> ptr:
+  set i: 0
+  while: i < json_size(list)
+    if: json_string(json_item(list, i), key) == value
+      return: json_item(list, i)
+    set i: i + 1
+  return: native_null()
+
+# A new array with the items of both.
+fn list_join(first ptr, second ptr) -> ptr:
+  set out: json_array()
+  set i: 0
+  while: i < json_size(first)
+    call: json_push(out, json_item(first, i))
+    set i: i + 1
+  set i: 0
+  while: i < json_size(second)
+    call: json_push(out, json_item(second, i))
+    set i: i + 1
+  return: out
+
+# ---- guild state ----
+
+fn guild_path(id string) -> string:
+  return: "data/guilds/" + id + ".json"
+
+# Never overwrite a file that could not be read: keep it under another name.
+fn set_aside(path string) -> int:
+  if: not file_exists(path)
+    return: 0
+  set aside: path + ".unreadable-" + time_format(time_now(), "%Y%m%d%H%M%S", "UTC")
+  while: file_exists(aside)
+    set aside: aside + "-"
+  call: file_rename(path, aside)
+  return: log_line("ERROR", path + " was not valid JSON, kept as " + aside)
+
+# The live state of a guild. Change it in place, then call guild_save. Code
+# between two waiting calls is atomic, so no lock is needed.
+fn guild_state(id string) -> ptr:
+  if: guild_states == native_null()
+    set guild_states: json_retain(json_object())
+  set state: json_get(guild_states, id)
+  if: state != native_null()
+    return: state
+  set state: json_parse(file_text(guild_path(id), 0))
+  if: json_kind(state) != "object"
+    call: set_aside(guild_path(id))
+    set state: json_object()
+  if: json_string(state, "guild_id") == ""
+    call: json_set_text(state, "guild_id", id)
+  call: child_object(state, "warnings")
+  call: child_object(child_object(state, "ticket_runtime"), "open_tickets")
+  set commissions: child_object(state, "commissions_runtime")
+  call: child_object(commissions, "open_commissions")
+  call: child_array(commissions, "services")
+  call: child_array(commissions, "invoices")
+  call: child_object(state, "autorole")
+  call: child_array(state, "role_menus")
+  call: child_array(state, "giveaways")
+  call: child_object(state, "invite_counts")
+  call: child_object(child_object(state, "no_ping"), "bypass_users")
+  call: child_object(state, "link_filter")
+  call: child_array(state, "github_subscriptions")
+  call: json_set(guild_states, id, state)
+  return: state
+
+# Returns "" or an error text.
+fn guild_save(id string) -> string:
+  if: file_write(guild_path(id), json_write(guild_state(id), 1)) != 0
+    call: log_line("ERROR", "could not save " + guild_path(id))
+    return: "could not write " + guild_path(id)
+  return: ""
+
+fn guild_load_all() -> int:
+  call: file_mkdirs("data/guilds")
+  set files: file_list("data/guilds")
+  set loaded: 0
+  set i: 0
+  while: i < json_size(files)
+    set name: json_as_text(json_item(files, i))
+    if: regex_test("^\\d+\\.json$", name)
+      call: guild_state(text_sub(name, 0, len(name) - 5))
+      set loaded: loaded + 1
+    set i: i + 1
+  if: loaded > 0
+    call: log_line("INFO", "storage pre-loaded guild states count=" + loaded)
+  return: loaded
+
+# ---- settings that a guild can override ----
+
+fn is_snowflake(text string) -> int:
+  return: regex_test("^[0-9]{15,}$", text)
+
+# Role ids from "1, 2, 3"; anything that is not an id is skipped.
+fn parse_role_ids(raw string) -> ptr:
+  set out: json_array()
+  set parts: text_split(raw, ",")
+  set i: 0
+  while: i < json_size(parts)
+    set id: text_trim(json_as_text(json_item(parts, i)), "")
+    if: is_snowflake(id)
+      call: json_push_text(out, id)
+    set i: i + 1
+  return: out
+
+fn first_text(first string, second string) -> string:
+  if: first != ""
+    return: first
+  return: second
+
+fn first_snowflake(first string, second string) -> string:
+  if: is_snowflake(first)
+    return: first
+  if: is_snowflake(second)
+    return: second
+  return: ""
+
+fn mod_log_channel(guild string) -> string:
+  return: first_text(json_string(guild_state(guild), "mod_log_channel_override"), cfg_text("moderation.mod_log_channel"))
+
+fn ticket_state(guild string) -> ptr:
+  return: json_get(guild_state(guild), "ticket_runtime")
+
+fn ticket_panel_channel(guild string) -> string:
+  return: first_text(json_string(ticket_state(guild), "panel_channel_override"), cfg_text("tickets.panel_channel"))
+
+fn ticket_log_channel(guild string) -> string:
+  return: first_text(json_string(ticket_state(guild), "log_channel_override"), cfg_text("tickets.log_channel"))
+
+fn ticket_staff_roles(guild string) -> ptr:
+  return: parse_role_ids(first_text(json_string(ticket_state(guild), "staff_roles_override"), cfg_text("tickets.staff_roles")))
+
+fn ticket_discord_category(guild string) -> string:
+  return: first_text(json_string(ticket_state(guild), "discord_category_override"), cfg_text("tickets.discord_category"))
+
+fn ticket_categories(guild string) -> ptr:
+  return: list_join(cfg("tickets.categories"), json_get(ticket_state(guild), "extra_categories"))
+
+fn commission_state(guild string) -> ptr:
+  return: json_get(guild_state(guild), "commissions_runtime")
+
+fn commission_panel_channel(guild string) -> string:
+  return: first_snowflake(json_string(commission_state(guild), "panel_channel_override"), cfg_text("commissions.panel_channel"))
+
+fn commission_log_channel(guild string) -> string:
+  return: first_snowflake(json_string(commission_state(guild), "log_channel_override"), cfg_text("commissions.log_channel"))
+
+fn commission_staff_roles(guild string) -> ptr:
+  return: parse_role_ids(first_text(json_string(commission_state(guild), "staff_roles_override"), cfg_text("commissions.staff_roles")))
+
+fn commission_discord_category(guild string) -> string:
+  return: first_snowflake(json_string(commission_state(guild), "discord_category_override"), cfg_text("commissions.discord_category"))
+
+fn commission_paypal_email(guild string) -> string:
+  return: first_text(json_string(commission_state(guild), "paypal_email"), cfg_text("commissions.paypal_email"))
+
+fn commission_paypal_me(guild string) -> string:
+  return: first_text(json_string(commission_state(guild), "paypal_me_user"), cfg_text("commissions.paypal_me_user"))
+
+fn commission_services(guild string) -> ptr:
+  return: list_join(cfg("commissions.services"), json_get(commission_state(guild), "services"))
+
+fn linkfilter_roles(guild string) -> ptr:
+  return: list_join(cfg("link_filter.allowed_roles"), json_get(json_get(guild_state(guild), "link_filter"), "extra_allowed_roles"))
+
+fn linkfilter_domains(guild string) -> ptr:
+  return: list_join(cfg("link_filter.whitelist_domains"), json_get(json_get(guild_state(guild), "link_filter"), "extra_whitelist_domains"))
+
+# "" when no message was configured: use the translated linkfilter_warning.
+fn linkfilter_message(guild string) -> string:
+  return: first_text(json_string(json_get(guild_state(guild), "link_filter"), "message_override"), cfg_text("link_filter.message"))

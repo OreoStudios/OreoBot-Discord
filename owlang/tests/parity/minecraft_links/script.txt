@@ -1,0 +1,52 @@
+# Account links in files: codes, confirmation by the game, profiles.
+before rcon up secret
+scrub \d{4}-\d{2}-\d{2} \d{2}:\d{2}
+scrub link [A-Z2-9]{6}
+answer GET /users/200000000000000007 200 {"id":"200000000000000007","username":"user07","discriminator":"0","avatar":""}
+answer GET /users/200000000000000055 200 {"id":"200000000000000055","username":"user55","discriminator":"0","avatar":""}
+slash mc.linked
+slash mc.link
+capture first discord link ([A-Z2-9]{6})
+# A newer code replaces the older one.
+slash mc.link
+capture code discord link ([A-Z2-9]{6})
+file data/mc_links/pending/${first}.json {"uuid":"uuid-old","username":"Old","confirmed":true}
+file data/mc_links/pending/${code}.json {"uuid":"uuid-1","username":"Steve","confirmed":true}
+wait 16000
+slash mc.linked
+slash mc.link
+rcon answer oe-discord balance uuid-1 => $1,234.50
+rcon answer oe-discord homes uuid-1 => home, farm
+slash mc.profile
+slash mc.profile {"user":{"user":"200000000000000001"}}
+rcon answer oe-discord balance uuid-7 => 7
+rcon answer oe-discord online uuid-7 => Online
+slash mc.profile {"user":{"user":"200000000000000007"}}
+slash mc.profile {"user":{"user":"200000000000000055"}}
+rcon down
+wait 300
+slash mc.profile
+rcon up secret
+slash mc.status
+
+# Renaming and messaging fail, the link is kept.
+member {"user":{"id":"200000000000000003","username":"third","discriminator":"0","avatar":""},"roles":[],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+slash mc.link
+capture code discord link ([A-Z2-9]{6})
+answer PATCH /guilds/300000000000000001/members/200000000000000003 403 {"message":"Missing Permissions","code":50013}
+once POST /users/@me/channels 403 {"message":"Cannot send messages to this user","code":50007}
+file data/mc_links/pending/${code}.json {"uuid":"uuid-3","username":"Third","confirmed":true}
+wait 16000
+slash mc.profile
+slash mc.profile {"user":{"user":"200000000000000007"}}
+slash mc.unlink
+slash mc.unlink
+
+# Not confirmed, or not readable: the code stays.
+member {"user":{"id":"200000000000000001","username":"admin","discriminator":"0","avatar":""},"roles":[],"permissions":"8","joined_at":"2024-01-01T00:00:00Z"}
+file data/mc_links/pending/BBBBBB.json {"uuid":"u","username":"n","confirmed":false}
+file data/mc_links/pending/CCCCCC.json {"uuid":"u","username":"n","confirmed":"yes"}
+file data/mc_links/pending/DDDDDD.json {"uuid":
+file data/mc_links/pending/EEEEEE.txt x
+wait 16000
+slash mc.linked

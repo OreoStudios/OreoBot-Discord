@@ -1,0 +1,86 @@
+import "Gateway.ow"
+
+# Stripe Checkout sessions.
+
+fn stripe_headers() -> string:
+  return: "Authorization: Basic " + blob_base64(blob_text(cfg_text("payment.stripe.secret_key") + ":"), 0)
+
+fn stripe_pair(name string, value string) -> string:
+  return: url_encode(name) + "=" + url_encode(value)
+
+# Returns {id, url} or {error}.
+fn stripe_create(invoice ptr) -> ptr:
+  # As in Go the cents are cut, not rounded, for every currency.
+  set cents: gateway_whole(gateway_total(invoice, cfg_float("payment.stripe.handling_fee")) * 100.0)
+  set form: stripe_pair("cancel_url", first_text(cfg_text("payment.stripe.cancel_url"), "https://example.com/payment/cancel"))
+  set form: form + "&" + stripe_pair("line_items[0][price_data][currency]", text_lower(gateway_currency(invoice, "stripe")))
+  set form: form + "&" + stripe_pair("line_items[0][price_data][product_data][name]", json_string(invoice, "description"))
+  set form: form + "&" + stripe_pair("line_items[0][price_data][unit_amount]", cents)
+  set form: form + "&" + stripe_pair("line_items[0][quantity]", "1")
+  set form: form + "&" + stripe_pair("metadata[client_discord_id]", json_string(invoice, "client_id"))
+  set form: form + "&" + stripe_pair("metadata[invoice_id]", invoice_tag(json_number(invoice, "number")))
+  set form: form + "&" + stripe_pair("mode", "payment")
+  set form: form + "&" + stripe_pair("payment_method_types[]", "card")
+  set form: form + "&" + stripe_pair("success_url", first_text(cfg_text("payment.stripe.success_url"), "https://example.com/payment/success"))
+  set url: "https://api.stripe.com/v1/checkout/sessions"
+  set reply: gateway_call("POST", url, stripe_headers() + "\nContent-Type: application/x-www-form-urlencoded", blob_text(form))
+  if: http_status(reply) == 0
+    return: gateway_failed("stripe request: " + gateway_unreachable("POST", url, reply))
+  set answer: json_parse(http_body(reply))
+  if: http_status(reply) != 200
+    return: gateway_failed("stripe (HTTP " + http_status(reply) + "): " + json_string(json_get(answer, "error"), "message"))
+  set problem: gateway_json_problem(http_body(reply))
+  if: problem != ""
+    return: gateway_failed(problem)
+  set out: json_object()
+  call: json_set_text(out, "id", json_string(answer, "id"))
+  call: json_set_text(out, "url", json_string(answer, "url"))
+  return: out
+
+# Closes an open session so it can no longer be paid. Returns "" or the reason.
+fn stripe_expire(session string) -> string:
+  set url: "https://api.stripe.com/v1/checkout/sessions/" + gateway_part(session) + "/expire"
+  set reply: gateway_call("POST", url, stripe_headers() + "\nContent-Type:", blob_new())
+  if: http_status(reply) == 0
+    return: gateway_unreachable("POST", url, reply)
+  if: http_status(reply) != 200
+    return: "stripe expire session (HTTP " + http_status(reply) + "): " + http_body(reply)
+  return: ""
+
+# Returns {status} ("paid", "unpaid", ...) or {error}.
+fn stripe_status(session string) -> ptr:
+  set url: "https://api.stripe.com/v1/checkout/sessions/" + gateway_part(session)
+  set reply: gateway_call("GET", url, stripe_headers(), native_null())
+  if: http_status(reply) == 0
+    return: gateway_failed(gateway_unreachable("GET", url, reply))
+  set out: json_object()
+  call: json_set_text(out, "status", json_string(json_parse(http_body(reply)), "payment_status"))
+  return: out
+
+# Header "t=<unix time>,v1=<hex>[,v1=<hex>]": the signature covers "<time>.<body>".
+# More than five minutes away from now is a replay. While a secret is being
+# rolled Stripe sends one v1 per secret, so any of them may match.
+fn stripe_signed(body ptr, header string, secret string) -> int:
+  set parts: text_split(header, ",")
+  set stamp: ""
+  set i: 0
+  while: i < json_size(parts)
+    if: starts_with(json_as_text(json_item(parts, i)), "t=")
+      set stamp: text_sub(json_as_text(json_item(parts, i)), 2, -1)
+    set i: i + 1
+  if: not regex_test("^[0-9]{1,12}$", stamp)
+    return: 0
+  set age: time_now() - text_to_float(stamp)
+  if: age > 300.0 or age < -300.0
+    return: 0
+  set signed: blob_text(stamp + ".")
+  call: blob_append(signed, body)
+  set expected: blob_hex(crypto_hmac("sha256", blob_text(secret), signed))
+  set i: 0
+  while: i < json_size(parts)
+    set part: json_as_text(json_item(parts, i))
+    if: starts_with(part, "v1=")
+      if: crypto_equal(text_sub(part, 3, -1), expected)
+        return: 1
+    set i: i + 1
+  return: 0

@@ -1,0 +1,11 @@
+{
+  "guild_id": "300000000000000001",
+  "giveaways": [
+    {"id": "910000000000000001", "guild_id": "300000000000000001", "channel_id": "400000000000000011", "message_id": "910000000000000001", "prize": "Ended while away", "winners": 1, "ends_at": "2024-05-01T12:00:00+02:00", "host_id": "200000000000000001", "ended": false, "winner_ids": null, "entrant_ids": {"200000000000000051": true}},
+    {"id": "910000000000000002", "guild_id": "300000000000000001", "channel_id": "400000000000000012", "message_id": "910000000000000002", "prize": "Nobody came", "winners": 3, "ends_at": "2024-05-01T12:00:00Z", "host_id": "200000000000000001", "ended": false, "winner_ids": null, "entrant_ids": {}},
+    {"id": "910000000000000003", "guild_id": "300000000000000001", "channel_id": "400000000000000013", "message_id": "910000000000000003", "prize": "Unreadable time", "winners": 2, "ends_at": "soon", "host_id": "200000000000000001", "ended": false, "winner_ids": null, "entrant_ids": {"200000000000000051": true}},
+    {"id": "910000000000000004", "guild_id": "300000000000000001", "channel_id": "400000000000000014", "message_id": "910000000000000004", "prize": "Long over", "winners": 3, "ends_at": "2024-01-01T12:00:00Z", "host_id": "200000000000000001", "ended": true, "winner_ids": ["200000000000000051", "200000000000000052", "200000000000000053"], "entrant_ids": {"200000000000000051": true, "200000000000000052": true, "200000000000000053": true}},
+    {"id": "910000000000000005", "guild_id": "300000000000000001", "channel_id": "400000000000000015", "message_id": "910000000000000005", "prize": "Over, no entries", "winners": 1, "ends_at": "2024-01-01T12:00:00Z", "host_id": "200000000000000001", "ended": true, "winner_ids": null, "entrant_ids": null},
+    {"id": "910000000000000006", "guild_id": "300000000000000001", "channel_id": "400000000000000016", "message_id": "910000000000000006", "prize": "Far away", "winners": 1, "ends_at": "2040-01-01T12:00:00Z", "host_id": "200000000000000001", "ended": false, "winner_ids": null, "entrant_ids": null}
+  ]
+}

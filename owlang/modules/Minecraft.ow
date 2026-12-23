@@ -1,0 +1,301 @@
+import "ChatBridge.ow"
+import "PlayerProfile.ow"
+
+# /mc: server management over RCON, account links and player profiles.
+
+fn minecraft_commands(commands ptr) -> int:
+  if: not cfg_flag("minecraft.enabled")
+    return: 0
+  set mc: discord_command(commands, "mc", "Minecraft server management & player profile", "")
+  call: discord_option(mc, 1, "status", "Check if the Minecraft server is reachable", 0)
+  set run: discord_option(mc, 1, "command", "Execute an RCON command on the Minecraft server", 0)
+  call: discord_option(run, 3, "cmd", "The command to run (e.g. list, whitelist add Steve)", 1)
+  call: discord_option(mc, 1, "players", "List online players", 0)
+  set say: discord_option(mc, 1, "say", "Broadcast a message in-game", 0)
+  call: discord_option(say, 3, "message", "Message to broadcast", 1)
+  set whitelist: discord_option(mc, 1, "whitelist", "Add or remove a player from the whitelist", 0)
+  set action: discord_option(whitelist, 3, "action", "add / remove", 1)
+  call: discord_choice(action, "add", json_text("add"))
+  call: discord_choice(action, "remove", json_text("remove"))
+  call: discord_option(whitelist, 3, "player", "Player name", 1)
+  call: discord_option(mc, 1, "link", "Link your Discord account to your Minecraft account", 0)
+  call: discord_option(mc, 1, "unlink", "Unlink your Minecraft account from Discord", 0)
+  set profile: discord_option(mc, 1, "profile", "View your linked Minecraft profile (balance, homes, inventory)", 0)
+  call: discord_option(profile, 6, "user", "Discord user to check (admin only for others)", 0)
+  call: discord_option(mc, 1, "linked", "(Admin) List all linked Discord ↔ Minecraft accounts", 0)
+  return: 0
+
+# ---- hooks called from Bot.ow ----
+
+fn minecraft_slash(name string, event ptr) -> int:
+  if: name != "mc"
+    return: 0
+  if: not cfg_flag("minecraft.enabled")
+    call: respond(event, tr("mc_disabled"), 1)
+    return: 1
+  switch: discord_subcommand(event)
+    case "link":
+      call: minecraft_link(event)
+    case "unlink":
+      call: minecraft_unlink(event)
+    case "profile":
+      call: minecraft_profile(event)
+    case "linked":
+      call: minecraft_linked(event)
+    default:
+      call: minecraft_server(event)
+  return: 1
+
+fn minecraft_component(id string, event ptr) -> int:
+  if: not cfg_flag("minecraft.enabled")
+    return: 0
+  return: profile_component(id, event)
+
+fn minecraft_start() -> int:
+  if: cfg_flag("minecraft.enabled")
+    call: mclinks_start()
+    call: rcon_setup(cfg_text("minecraft.rcon_ip"), cfg_int("minecraft.rcon_port"), cfg_text("minecraft.rcon_password"))
+    if: rcon_connect()
+      call: log_line("INFO", "minecraft rcon connected")
+    else:
+      call: log_line("WARN", "minecraft rcon connection failed: " + rcon_error)
+  return: bridge_start()
+
+fn minecraft_online() -> int:
+  call: bridge_online()
+  if: not cfg_flag("minecraft.enabled")
+    return: 0
+  call: minecraft_poll()
+  return: ow_rt_spawn(native_callback("minecraft_poll_task"), "")
+
+fn minecraft_offline() -> int:
+  call: queue_push("minecraft-stop", "1")
+  call: bridge_stop()
+  return: mclinks_stop()
+
+fn minecraft_message(event ptr) -> int:
+  return: bridge_message(event)
+
+fn minecraft_ban(event ptr, banned int) -> int:
+  return: bridge_ban(event, banned)
+
+# For /mute and /unmute, after Discord accepted it. until: Unix time (0.0 when
+# unmuted); moderator: the moderator's username.
+fn minecraft_mute_changed(user string, muted int, until float, reason string, moderator string) -> int:
+  return: bridge_mute(user, muted, until, reason, moderator)
+
+# ---- server management ----
+
+fn minecraft_server(event ptr) -> int:
+  if: profile_wanted() and discord_subcommand(event) == "players"
+    return: minecraft_everyone(event)
+  if: not is_admin(event)
+    return: respond(event, tr("no_permission_subcommand"), 1)
+  if: not rcon_ready
+    return: respond(event, tr("mc_rcon_not_init"), 1)
+  switch: discord_subcommand(event)
+    case "status":
+      return: minecraft_status(event)
+    case "command":
+      return: minecraft_command(event)
+    case "players":
+      return: minecraft_players(event)
+    case "say":
+      return: minecraft_say(event)
+    case "whitelist":
+      return: minecraft_whitelist(event)
+    default:
+      return: 0
+
+fn minecraft_failed(event ptr) -> int:
+  return: respond(event, tr1("mc_rcon_error", "error", rcon_error), 1)
+
+fn minecraft_status(event ptr) -> int:
+  if: not rcon_connected()
+    if: not rcon_connect()
+      return: respond(event, tr1("mc_rcon_unreachable", "error", rcon_error), 1)
+  return: respond(event, tr("mc_online"), 1)
+
+fn minecraft_command(event ptr) -> int:
+  set command: discord_option_text(event, "cmd", "")
+  set answer: rcon_command(command)
+  if: rcon_error != ""
+    return: minecraft_failed(event)
+  set answer: first_text(answer, "(no output)")
+  if: text_size(answer) > 1900
+    set answer: text_sub(answer, 0, 1900) + "..."
+  return: respond(event, "```\n> " + command + "\n" + answer + "\n```", 1)
+
+fn minecraft_players(event ptr) -> int:
+  set answer: rcon_command("list")
+  if: rcon_error != ""
+    return: minecraft_failed(event)
+  return: respond_embed(event, discord_embed(tr("mc_players_embed_title"), answer, 5635925), 1)
+
+# The list of OEssentials; the one of a server without it is for admins only.
+fn minecraft_everyone(event ptr) -> int:
+  call: discord_defer(event, 1)
+  set text: profile_players()
+  if: text == "" and rcon_ready and is_admin(event)
+    set text: rcon_command("list")
+  if: text == ""
+    return: discord_ok(discord_followup_text(event, tr("mc_profile_failed"), 1))
+  set message: json_object()
+  call: discord_add_embed(message, discord_embed(tr("mc_players_embed_title"), text, 5635925))
+  return: discord_ok(discord_followup(event, discord_private(message, 1)))
+
+fn minecraft_say(event ptr) -> int:
+  set text: discord_option_text(event, "message", "")
+  call: rcon_command("say [Discord] " + json_string(discord_user(event), "username") + ": " + text)
+  if: rcon_error != ""
+    return: minecraft_failed(event)
+  return: respond(event, tr1("mc_say_sent", "message", text), 0)
+
+# "" when the name cannot be a player's. A space would add an argument to the command.
+fn minecraft_player_name(name string) -> string:
+  set name: text_replace(name, " ", "")
+  if: text_size(name) >= 16
+    return: ""
+  return: name
+
+fn minecraft_whitelist(event ptr) -> int:
+  set action: discord_option_text(event, "action", "")
+  set player: minecraft_player_name(discord_option_text(event, "player", ""))
+  if: player == ""
+    return: respond(event, tr("mc_invalid_player"), 1)
+  set answer: rcon_command("whitelist " + action + " " + player)
+  if: rcon_error != ""
+    return: minecraft_failed(event)
+  return: respond(event, tr3("mc_whitelist_result", "action", action, "player", player, "result", answer), 1)
+
+# ---- account links ----
+
+# Without 0, 1, I and O, which look alike.
+fn minecraft_code() -> string:
+  set code: ""
+  while: len(code) < 6
+    set code: code + text_sub("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", random_int(32), 1)
+  return: code
+
+fn minecraft_link(event ptr) -> int:
+  set user: actor_id(event)
+  set link: mclinks_find(user)
+  if: link != native_null()
+    return: respond(event, tr1("mc_already_linked", "username", json_string(link, "username")), 1)
+  set code: minecraft_code()
+  if: not mclinks_offer(code, user, guild_of(event), time_now() + 600.0)
+    call: log_line("ERROR", "mc save pending code error")
+    return: respond(event, tr("mc_link_code_failed"), 1)
+  set embed: discord_embed(tr("mc_link_embed_title"), tr1("mc_link_embed_description", "code", code), 5793266)
+  call: discord_embed_footer(embed, tr("mc_link_embed_footer"))
+  return: respond_embed(event, embed, 1)
+
+fn minecraft_unlink(event ptr) -> int:
+  set user: actor_id(event)
+  set link: mclinks_find(user)
+  if: link == native_null()
+    return: respond(event, tr("mc_not_linked"), 1)
+  set problem: mclinks_delete(user)
+  if: problem != ""
+    return: respond(event, tr1("mc_unlink_failed", "error", problem), 1)
+  set renamed: discord_nickname(guild_of(event), user, "")
+  if: not discord_ok(renamed)
+    call: log_line("WARN", "mc could not clear nickname discord_id=" + user + ": " + discord_error(renamed))
+  return: respond(event, tr1("mc_unlinked", "username", json_string(link, "username")), 1)
+
+fn minecraft_linked(event ptr) -> int:
+  if: not is_admin(event)
+    return: respond(event, tr("admin_only"), 1)
+  set links: mclinks_all()
+  if: json_size(links) == 0
+    return: respond(event, tr("mc_linked_none"), 1)
+  set text: tr1("mc_linked_header", "count", "" + json_size(links))
+  set i: 0
+  while: i < json_size(links)
+    set link: json_item(links, i)
+    set text: text + tr3("mc_linked_entry", "discord_id", json_string(link, "discord_id"), "username", json_string(link, "username"), "linked_at", json_string(link, "linked_at"))
+    set i: i + 1
+  return: respond(event, text, 1)
+
+# ---- profile ----
+
+# A value from the game server's plugin, or a note in its place.
+fn minecraft_query(command string) -> string:
+  set answer: rcon_command(command)
+  if: rcon_error != ""
+    call: log_line("ERROR", "mc rcon query failed cmd=" + command + ": " + rcon_error)
+    return: "*(fetch failed)*"
+  return: first_text(answer, "*(no data)*")
+
+fn minecraft_profile(event ptr) -> int:
+  set self: actor_id(event)
+  set user: discord_option_text(event, "user", self)
+  if: user != self and not is_admin(event)
+    return: respond(event, tr("mc_profile_admin_only"), 1)
+  set link: mclinks_find(user)
+  if: link == native_null()
+    if: user == self
+      return: respond(event, tr("mc_profile_self_not_linked"), 1)
+    return: respond(event, tr1("mc_profile_other_not_linked", "user", json_string(discord_resolved(event, "users", user), "username")), 1)
+  if: not rcon_ready and gamelink_count() == 0
+    return: respond(event, tr("mc_profile_rcon_unavailable"), 1)
+  call: discord_defer(event, 1)
+  if: profile_wanted()
+    if: profile_show(event, link)
+      return: 1
+    # An older OEssentials answers, and then has the values below.
+    if: not rcon_ready or rcon_error != ""
+      return: discord_ok(discord_followup_text(event, tr("mc_profile_failed"), 1))
+  set uuid: json_string(link, "uuid")
+  set name: json_string(link, "username")
+  set balance: minecraft_query("oe-discord balance " + uuid)
+  set homes: minecraft_query("oe-discord homes " + uuid)
+  set online: minecraft_query("oe-discord online " + uuid)
+  set embed: discord_embed(tr1("mc_profile_embed_title", "username", name), "", 5635925)
+  call: discord_embed_picture(embed, "thumbnail", "https://mc-heads.net/avatar/" + uuid + "/64")
+  call: discord_embed_field(embed, tr("mc_profile_field_username"), name, 1)
+  call: discord_embed_field(embed, tr("mc_profile_field_status"), online, 1)
+  call: discord_embed_field(embed, tr("mc_profile_field_linked_since"), json_string(link, "linked_at"), 1)
+  call: discord_embed_field(embed, tr("mc_profile_field_balance"), balance, 1)
+  call: discord_embed_field(embed, tr("mc_profile_field_homes"), homes, 0)
+  call: discord_embed_footer(embed, "UUID: " + uuid)
+  set message: json_object()
+  call: discord_add_embed(message, embed)
+  return: discord_ok(discord_followup(event, discord_private(message, 1)))
+
+# ---- confirmations from the game ----
+
+fn minecraft_poll_task(unused int) -> int:
+  while: queue_pop("minecraft-stop", 15000.0) == "" and not runtime_stopping()
+    call: minecraft_poll()
+  return: 0
+
+fn minecraft_poll() -> int:
+  set mark: pool_mark()
+  set items: mclinks_confirmed()
+  set i: 0
+  while: i < json_size(items)
+    call: minecraft_confirm(json_item(items, i))
+    set i: i + 1
+  return: pool_release(mark)
+
+fn minecraft_confirm(item ptr) -> int:
+  set user: json_string(item, "discord_id")
+  set name: json_string(item, "username")
+  set link: json_object()
+  call: json_set_text(link, "discord_id", user)
+  call: json_set_text(link, "uuid", json_string(item, "uuid"))
+  call: json_set_text(link, "username", name)
+  call: json_set_text(link, "linked_at", time_format(time_now(), "%Y-%m-%d %H:%M", ""))
+  if: not mclinks_save(link)
+    return: log_line("ERROR", "mc save link failed discord_id=" + user)
+  call: mclinks_done(item)
+  set guild: first_text(cfg_text("discord.guild_id"), discord_first_guild())
+  if: guild != ""
+    set renamed: discord_nickname(guild, user, name)
+    if: not discord_ok(renamed)
+      call: log_line("WARN", "mc could not rename member discord_id=" + user + " username=" + name + ": " + discord_error(renamed))
+  set dm: discord_dm(user)
+  if: dm != ""
+    call: discord_send_text(dm, tr1("mc_link_poller_dm", "username", name))
+  return: log_line("INFO", "mc account linked discord_id=" + user + " username=" + name + " uuid=" + json_string(item, "uuid"))

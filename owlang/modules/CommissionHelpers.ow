@@ -1,0 +1,12 @@
+import "Common.ow"
+
+# Commission helpers that invoices also need.
+
+# Stripe's currency, then PayPal's, then Coinbase's, then USD.
+fn commission_default_invoice_currency() -> string:
+  set code: first_text(cfg_text("payment.stripe.currency"), first_text(cfg_text("payment.paypal.currency"), cfg_text("payment.coinbase.currency")))
+  return: text_upper(first_text(code, "USD"))
+
+# The open commission of a channel, native_null() when it was closed.
+fn commission_open_ticket(guild string, channel string) -> ptr:
+  return: json_get(json_get(commission_state(guild), "open_commissions"), channel)

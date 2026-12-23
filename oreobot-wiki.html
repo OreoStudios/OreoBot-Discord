@@ -4,7 +4,7 @@
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <title>OreoBot — Documentation & Wiki</title>
-  <meta name="description" content="Complete documentation for OreoBot — a feature-rich Discord bot built in Go by OreoStudios."/>
+  <meta name="description" content="Complete documentation for OreoBot — a feature-rich Discord bot built in OWLang by OreoStudios."/>
   <link rel="icon" type="image/png" href="/logo.png" sizes="256x256"/>
   <meta property="og:type" content="website"/>
   <meta property="og:title" content="OreoBot — Documentation & Wiki"/>
@@ -448,9 +448,9 @@
     <div class="wiki-hero reveal" id="overview">
       <div class="tag" data-t="hero-tag">📖 Official Documentation</div>
       <h1><span class="gradient-text">OreoBot</span> Wiki</h1>
-      <p data-t="hero-desc">A feature-rich Discord bot written in Go. This guide covers everything from first-time setup to every command available.</p>
+      <p data-t="hero-desc">A feature-rich Discord bot written in OWLang. This guide covers everything from first-time setup to every command available.</p>
       <div class="hero-badges">
-        <span class="hero-badge">Go 1.21+</span>
+        <span class="hero-badge">Native Linux program</span>
         <span class="hero-badge" data-t="hero-b2">Slash Commands</span>
         <span class="hero-badge">SQLite / MongoDB</span>
         <span class="hero-badge">Lavalink / yt-dlp</span>
@@ -466,7 +466,7 @@
       <table class="tbl">
         <thead><tr><th>Requirement</th><th>Notes</th></tr></thead>
         <tbody>
-          <tr><td><code>Go 1.21+</code></td><td>The language OreoBot is built with</td></tr>
+          <tr><td>Linux x86-64 or Docker</td><td>OreoBot is one native program</td></tr>
           <tr><td>Discord Bot Token</td><td>Create one at <a href="https://discord.com/developers" style="color:#4fa6f2">discord.com/developers</a></td></tr>
           <tr><td>SQLite <em>(default)</em> or MongoDB</td><td>For storing warnings, mod cases, etc. SQLite works out of the box</td></tr>
           <tr><td><code>ffmpeg</code></td><td>Only needed with the <strong>direct</strong> music backend</td></tr>
@@ -509,11 +509,12 @@
           <div class="step-num">3</div>
           <div class="step-body">
             <strong data-t="setup-s3t">Build & Run</strong>
-<pre><button class="copy-btn" onclick="copyPre(this)">Copy</button>go build -o oreobot .
-./oreobot
+<pre><button class="copy-btn" onclick="copyPre(this)">Copy</button># bot.bin is in the latest release on GitHub
+chmod +x bot.bin
+./bot.bin -config config.json
 
-# Or run directly:
-go run .</pre>
+# Or build it yourself, with Docker:
+docker build --target file -o . -f owlang/Dockerfile .</pre>
             <p>The bot registers all slash commands with Discord on startup. In a new server it can take up to <strong>1 minute</strong> to appear — set <code>guild_id</code> for instant registration.</p>
           </div>
         </div>
@@ -1952,7 +1953,7 @@ chat_sync:
 
     // ---- HERO ----
     'hero-tag':  { en: '📖 Official Documentation', fr: '📖 Documentation officielle' },
-    'hero-desc': { en: 'A feature-rich Discord bot written in Go. This guide covers everything from first-time setup to every command available.', fr: 'Un bot Discord complet écrit en Go. Ce guide couvre tout, de la première configuration à chaque commande disponible.' },
+    'hero-desc': { en: 'A feature-rich Discord bot written in OWLang. This guide covers everything from first-time setup to every command available.', fr: 'Un bot Discord complet écrit en OWLang. Ce guide couvre tout, de la première configuration à chaque commande disponible.' },
     'hero-b2':   { en: 'Slash Commands',   fr: 'Commandes slash' },
 
     // ---- REQUIREMENTS ----

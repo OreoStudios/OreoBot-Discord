@@ -1,0 +1,49 @@
+{
+  "guild_id": "300000000000000001",
+  "ticket_runtime": {
+    "panel_message_id": "",
+    "ticket_counter": 0,
+    "open_tickets": {}
+  },
+  "commissions_runtime": {
+    "enabled": false,
+    "commission_counter": 0,
+    "invoice_counter": 0,
+    "services": [],
+    "open_commissions": {},
+    "invoices": []
+  },
+  "warnings": {
+    "200000000000000007": [
+      {
+        "id": 1,
+        "reason": "one",
+        "mod_id": "200000000000000001",
+        "timestamp": "2026-12-20T10:07:14Z"
+      },
+      {
+        "id": 2,
+        "reason": "two",
+        "mod_id": "200000000000000001",
+        "timestamp": "2026-12-20T10:07:14Z"
+      },
+      {
+        "id": 3,
+        "reason": "three",
+        "mod_id": "200000000000000001",
+        "timestamp": "2026-12-20T10:07:20Z"
+      }
+    ]
+  },
+  "autorole": {
+    "enabled": false,
+    "role_id": ""
+  },
+  "role_menus": [],
+  "giveaways": [],
+  "invite_counts": {},
+  "no_ping": {
+    "bypass_users": {}
+  },
+  "link_filter": {}
+}

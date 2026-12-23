@@ -1,0 +1,12 @@
+# No gateway at all, one language: PayPal.me, then the PayPal address.
+answer GET /users/200000000000000007 200 {"id":"200000000000000007","username":"client","discriminator":"0","avatar":""}
+answer GET /users/200000000000000008 200 {"id":"200000000000000008","username":"other","discriminator":"0","avatar":""}
+scrub [A-Z][a-z]{2} \d+, \d{4}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":12.345,"description":"paypal me"}
+button invoice_lang:42:fr
+button invoice_lang:42:en
+button invoice_crypto:42
+typing invoice.create {"currency":{"typing":""}}
+modal commission_invoice_modal:400000000000000005 {"amount":"15","currency":"","description":"desc","note":"note"}
+slash invoice.list
+slash invoice.cancel {"client":{"user":"200000000000000007"},"number":42}

@@ -1,0 +1,133 @@
+import "Common.ow"
+
+# Links as a browser reads them. find_urls only sees plain ASCII domains, and
+# a browser also opens https://1.2.3.4, https://evil。biz, https://ｅｖｉｌ.biz,
+# https://evil%2Ebiz or https://discord.com:443/x/../invite/abc.
+
+global links_lookalikes ptr: native_null()
+
+# ---- characters ----
+
+# The ASCII text a browser turns one character of a host into (UTS 46);
+# unchanged when the character has no such form.
+fn links_ascii(char string) -> string:
+  set code: text_rune_at(char, 0)
+  if: code == 173 or code == 847 or code == 8288 or code == 65279 or (code >= 8203 and code <= 8207) or (code >= 65024 and code <= 65039)
+    return: ""
+  if: code == 12290 or code == 65377
+    return: "."
+  if: code >= 65281 and code <= 65374
+    return: text_lower(text_rune(code - 65248))
+  if: code >= 119808 and code <= 120483
+    return: text_rune(97 + mod(mod(code - 119808, 52), 26))
+  if: code >= 120782 and code <= 120831
+    return: text_rune(48 + mod(code - 120782, 10))
+  if: code >= 9398 and code <= 9449
+    return: text_rune(97 + mod(code - 9398, 26))
+  set styled: text_find("ℂcℊgℋhℌhℍhℎhℐiℑiℒlℓlℕnℙpℚqℛrℜrℝrℤzℨzℬbℭcℯeℰeℱfℳmℴoℹiⅆdⅇeⅈi", char, 0)
+  if: styled >= 0
+    return: text_sub("ℂcℊgℋhℌhℍhℎhℐiℑiℒlℓlℕnℙpℚqℛrℜrℝrℤzℨzℬbℭcℯeℰeℱfℳmℴoℹiⅆdⅇeⅈi", styled + text_size(char), 1)
+  return: char
+
+# The same text with every such character replaced.
+fn links_plain(text string) -> string:
+  set hits: regex_find("[^\\x00-\\x7f]", text, 0)
+  set seen: json_object()
+  set i: 0
+  while: i < json_size(hits)
+    set char: json_as_text(json_item(json_item(hits, i), 0))
+    if: not json_has(seen, char)
+      call: json_set_int(seen, char, 1)
+      if: links_ascii(char) != char
+        set text: text_replace(text, char, links_ascii(char))
+    set i: i + 1
+  return: text
+
+# Each word: an ASCII letter and the characters that pass for it.
+fn links_lookalike_table() -> ptr:
+  if: links_lookalikes != native_null()
+    return: links_lookalikes
+  set links_lookalikes: json_retain(json_object())
+  set words: text_fields("aаαɑàáâãäåāăąǎạả cсϲçćĉċčƈ dԁɗďđḍ eеεҽèéêëēĕėęěẹẻ fƒ gɡĝğġģǵ hһհĥħḥ iіιıɩìíîïĩīĭįǐịỉ jјĵ kкκķƙ lӏłĺļľŀɫḷ mмṃ nոñńņňŋɴṇ oоοσօòóôõöøōŏőǒọỏơ pрρþṗ qԛ rɾŕŗřṛ sѕśŝşšșṣ tтτţťŧțṭ uυսùúûüũūŭůűųụủư vνѵṿ wԝωŵẁẃẅẉ xхχ yуγýÿŷỳỵỷ zźżžƶẓ")
+  set i: 0
+  while: i < json_size(words)
+    set word: json_as_text(json_item(words, i))
+    set k: 1
+    while: k < text_runes(word)
+      call: json_set_text(links_lookalikes, text_sub_runes(word, k, 1), text_sub(word, 0, 1))
+      set k: k + 1
+    set i: i + 1
+  return: links_lookalikes
+
+# What a reader takes the text for, in lowercase. Only to raise suspicion:
+# a lookalike host is not the host it imitates.
+fn links_skeleton(text string) -> string:
+  set text: text_lower(links_plain(text))
+  set hits: regex_find("[^\\x00-\\x7f]", text, 0)
+  set table: links_lookalike_table()
+  set seen: json_object()
+  set i: 0
+  while: i < json_size(hits)
+    set char: json_as_text(json_item(json_item(hits, i), 0))
+    if: not json_has(seen, char)
+      call: json_set_int(seen, char, 1)
+      if: json_has(table, char)
+        set text: text_replace(text, char, json_string(table, char))
+      else:
+        # Combining accents on an ordinary letter.
+        if: text_rune_at(char, 0) >= 768 and text_rune_at(char, 0) <= 879
+          set text: text_replace(text, char, "")
+    set i: i + 1
+  return: text
+
+# ---- links ----
+
+# Links whose real host or invite path is not what find_urls sees, rewritten as
+# "https://host/path".
+fn links_hidden(text string) -> ptr:
+  set out: json_array()
+  set hits: regex_find("(?i)https?://((?:(?!https?://)[^\\s<>])+)", text, 0)
+  set i: 0
+  while: i < json_size(hits)
+    set raw: json_as_text(json_item(json_item(hits, i), 1))
+    set link: links_resolve(raw)
+    set shown: text_lower(match_group("^[^/?#]*", raw, 0))
+    if: link != "" and (links_host(link) != shown or links_unusual(links_host(link)) or find_invite(link) != "")
+      call: json_push_text(out, link)
+    set i: i + 1
+  return: out
+
+# raw: a link without its scheme. "" when it has no host worth checking.
+fn links_resolve(raw string) -> string:
+  set text: text_replace(links_plain(match_group("^[^?#]*", raw, 0)), "\\", "/")
+  # A decoded blank must not start a new word, nor a decoded "?" a query.
+  set text: regex_replace("[\\s?#]", url_decode(text_replace(text, "+", "%2B")), "_")
+  set text: links_plain(text)
+  set text: text_replace(text, "\\", "/")
+  set text: regex_replace("^/+", text, "")
+  set owner: match_group("^[^/]*", text, 0)
+  set path: text_sub(text, text_size(owner), -1)
+  set host: match_group("^(\\[[0-9a-f:.]+\\]|[^\\[\\]()\"'|*`,;!:]+)", text_lower(regex_replace("^.*@", owner, "")), 1)
+  set host: text_trim(host, ".")
+  if: not contains(host, ".") and not contains(host, ":") and not links_numeric(host)
+    return: ""
+  return: "https://" + host + links_path(path)
+
+# Removes "//", "/./" and "/x/../" as a browser does.
+fn links_path(path string) -> string:
+  set before: ""
+  while: path != before
+    set before: path
+    set path: regex_replace("/(?:\\.?/)+|^/\\.\\.(?=/)|/(?!\\.\\./)[^/]+/\\.\\.(?=/)", path, "/")
+  return: path
+
+fn links_host(link string) -> string:
+  return: match_group("^https://([^/]*)", link, 1)
+
+# An address such as 127.0.0.1, 2130706433 or 0x7f.1: the last part is a number.
+fn links_numeric(host string) -> int:
+  return: regex_test("^(?:.*\\.)?(?:\\d+|0x[0-9a-f]*)\\z", host)
+
+# A host find_urls never matches: an address or a name with other letters.
+fn links_unusual(host string) -> int:
+  return: links_numeric(host) or starts_with(host, "[") or regex_test("[^\\x00-\\x7f]", host)

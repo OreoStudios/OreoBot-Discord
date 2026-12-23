@@ -1,0 +1,64 @@
+{
+  "guild_id": "300000000000000001",
+  "ticket_runtime": {
+    "panel_message_id": "",
+    "ticket_counter": 0,
+    "open_tickets": {}
+  },
+  "commissions_runtime": {
+    "enabled": true,
+    "panel_channel_override": "400000000000000010",
+    "log_channel_override": "400000000000000011",
+    "staff_roles_override": "500000000000000001, 500000000000000002",
+    "discord_category_override": "420000000000000002",
+    "paypal_me_user": "oreo",
+    "panel_message_id": "900000000000000002",
+    "commission_counter": 6,
+    "invoice_counter": 0,
+    "services": [
+      {
+        "id": "logo",
+        "name": "Logo design",
+        "emoji": "🎨",
+        "description": "Better logos",
+        "starting_price": "from $5"
+      },
+      {
+        "id": "long",
+        "name": "Très long service nommé éééééé",
+        "emoji": "\u003ca:spin:88\u003e",
+        "description": "x"
+      }
+    ],
+    "open_commissions": {
+      "410000000000000009": {
+        "channel_id": "410000000000000009",
+        "user_id": "200000000000000001",
+        "service_id": "logo",
+        "service_name": "Logo design",
+        "details": "Another logo",
+        "budget": "$5",
+        "timeline": "soon",
+        "notes": "",
+        "number": 6,
+        "created_at": "2026-12-20T10:04:39Z",
+        "log_channel_id": "400000000000000011",
+        "log_message_id": "900000000000000008",
+        "discussion_thread_id": "900000000000000009"
+      }
+    },
+    "invoices": []
+  },
+  "warnings": {},
+  "autorole": {
+    "enabled": false,
+    "role_id": ""
+  },
+  "role_menus": [],
+  "giveaways": [],
+  "invite_counts": {},
+  "no_ping": {
+    "bypass_users": {}
+  },
+  "link_filter": {}
+}

@@ -1,0 +1,8 @@
+{
+  "discord": {"token": "test-token", "guild_id": "300000000000000001"},
+  "permissions": {"admin_roles": ["Boss"]},
+  "tickets": {"categories": [{"id": "help", "name": "Help", "emoji": "🎫", "description": "Any question"}]},
+  "commissions": {"services": [{"id": "plugin", "name": "Plugin", "emoji": "🔌", "description": "Code"}]},
+  "counting_game": {"enabled": true, "channel_id": "400000000000000004"},
+  "database": {"driver": "mongodb"}
+}

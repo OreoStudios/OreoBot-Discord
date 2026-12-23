@@ -1,0 +1,219 @@
+{
+  "guild_id": "300000000000000001",
+  "ticket_runtime": {
+    "panel_message_id": "",
+    "ticket_counter": 0,
+    "open_tickets": {}
+  },
+  "commissions_runtime": {
+    "enabled": false,
+    "commission_counter": 0,
+    "invoice_counter": 0,
+    "services": [],
+    "open_commissions": {},
+    "invoices": []
+  },
+  "warnings": {},
+  "autorole": {
+    "enabled": false,
+    "role_id": ""
+  },
+  "role_menus": [],
+  "giveaways": [
+    {
+      "id": "910000000000000001",
+      "guild_id": "300000000000000001",
+      "channel_id": "400000000000000011",
+      "message_id": "910000000000000001",
+      "prize": "Ended while away",
+      "winners": 1,
+      "ends_at": "2024-05-01T12:00:00+02:00",
+      "host_id": "200000000000000001",
+      "ended": true,
+      "winner_ids": [
+        "200000000000000051"
+      ],
+      "entrant_ids": {
+        "200000000000000051": true
+      }
+    },
+    {
+      "id": "910000000000000002",
+      "guild_id": "300000000000000001",
+      "channel_id": "400000000000000012",
+      "message_id": "910000000000000002",
+      "prize": "Nobody came",
+      "winners": 3,
+      "ends_at": "2024-05-01T12:00:00Z",
+      "host_id": "200000000000000001",
+      "ended": true,
+      "winner_ids": null,
+      "entrant_ids": {}
+    },
+    {
+      "id": "910000000000000003",
+      "guild_id": "300000000000000001",
+      "channel_id": "400000000000000013",
+      "message_id": "910000000000000003",
+      "prize": "Unreadable time",
+      "winners": 2,
+      "ends_at": "soon",
+      "host_id": "200000000000000001",
+      "ended": false,
+      "winner_ids": null,
+      "entrant_ids": {
+        "200000000000000051": true
+      }
+    },
+    {
+      "id": "910000000000000004",
+      "guild_id": "300000000000000001",
+      "channel_id": "400000000000000014",
+      "message_id": "910000000000000004",
+      "prize": "Long over",
+      "winners": 3,
+      "ends_at": "2024-01-01T12:00:00Z",
+      "host_id": "200000000000000001",
+      "ended": true,
+      "winner_ids": [
+        "200000000000000051",
+        "200000000000000052",
+        "200000000000000053"
+      ],
+      "entrant_ids": {
+        "200000000000000051": true,
+        "200000000000000052": true,
+        "200000000000000053": true
+      }
+    },
+    {
+      "id": "910000000000000005",
+      "guild_id": "300000000000000001",
+      "channel_id": "400000000000000015",
+      "message_id": "910000000000000005",
+      "prize": "Over, no entries",
+      "winners": 1,
+      "ends_at": "2024-01-01T12:00:00Z",
+      "host_id": "200000000000000001",
+      "ended": true,
+      "winner_ids": null,
+      "entrant_ids": null
+    },
+    {
+      "id": "910000000000000006",
+      "guild_id": "300000000000000001",
+      "channel_id": "400000000000000016",
+      "message_id": "910000000000000006",
+      "prize": "Far away",
+      "winners": 1,
+      "ends_at": "2040-01-01T12:00:00Z",
+      "host_id": "200000000000000001",
+      "ended": false,
+      "winner_ids": null,
+      "entrant_ids": {
+        "200000000000000051": true
+      }
+    },
+    {
+      "id": "900000000000000007",
+      "guild_id": "300000000000000001",
+      "channel_id": "400000000000000001",
+      "message_id": "900000000000000007",
+      "prize": "A {id} \u0026 \u003cb\u003e",
+      "winners": 1,
+      "ends_at": "2026-12-20T11:43:35Z",
+      "host_id": "200000000000000001",
+      "ended": true,
+      "winner_ids": [
+        "200000000000000051"
+      ],
+      "entrant_ids": {
+        "200000000000000051": true
+      }
+    },
+    {
+      "id": "900000000000000011",
+      "guild_id": "300000000000000001",
+      "channel_id": "400000000000000002",
+      "message_id": "900000000000000011",
+      "prize": "Two",
+      "winners": 2,
+      "ends_at": "2026-12-22T10:13:36Z",
+      "host_id": "200000000000000001",
+      "ended": true,
+      "winner_ids": [
+        "200000000000000051",
+        "200000000000000052"
+      ],
+      "entrant_ids": {
+        "200000000000000051": true,
+        "200000000000000052": true
+      }
+    },
+    {
+      "id": "900000000000000015",
+      "guild_id": "300000000000000001",
+      "channel_id": "400000000000000003",
+      "message_id": "900000000000000015",
+      "prize": "Many",
+      "winners": 20,
+      "ends_at": "2026-12-20T11:43:36Z",
+      "host_id": "200000000000000001",
+      "ended": true,
+      "winner_ids": [
+        "200000000000000051"
+      ],
+      "entrant_ids": {
+        "200000000000000051": true
+      }
+    },
+    {
+      "id": "900000000000000019",
+      "guild_id": "300000000000000001",
+      "channel_id": "400000000000000003",
+      "message_id": "900000000000000019",
+      "prize": "Few",
+      "winners": 1,
+      "ends_at": "2026-12-20T11:43:37Z",
+      "host_id": "200000000000000001",
+      "ended": false,
+      "winner_ids": null,
+      "entrant_ids": {}
+    },
+    {
+      "id": "900000000000000081",
+      "guild_id": "300000000000000001",
+      "channel_id": "400000000000000005",
+      "message_id": "900000000000000081",
+      "prize": "Quick",
+      "winners": 1,
+      "ends_at": "2026-12-20T10:13:54Z",
+      "host_id": "200000000000000009",
+      "ended": true,
+      "winner_ids": [
+        "200000000000000009"
+      ],
+      "entrant_ids": {
+        "200000000000000009": true
+      }
+    },
+    {
+      "id": "900000000000000090",
+      "guild_id": "300000000000000001",
+      "channel_id": "400000000000000007",
+      "message_id": "900000000000000090",
+      "prize": "After the restart",
+      "winners": 1,
+      "ends_at": "2026-12-20T10:14:09Z",
+      "host_id": "200000000000000009",
+      "ended": true,
+      "winner_ids": null,
+      "entrant_ids": {}
+    }
+  ],
+  "invite_counts": {},
+  "no_ping": {
+    "bypass_users": {}
+  },
+  "link_filter": {}
+}

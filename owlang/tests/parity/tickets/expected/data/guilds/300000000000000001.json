@@ -1,0 +1,57 @@
+{
+  "guild_id": "300000000000000001",
+  "ticket_runtime": {
+    "panel_channel_override": "400000000000000010",
+    "log_channel_override": "400000000000000011",
+    "staff_roles_override": "500000000000000001, 500000000000000002",
+    "panel_message_id": "900000000000000002",
+    "ticket_counter": 5,
+    "open_tickets": {
+      "900000000000000037": {
+        "channel_id": "900000000000000037",
+        "user_id": "200000000000000001",
+        "category_id": "support",
+        "sub_category": "bug",
+        "number": 1,
+        "created_at": "2026-12-20T10:09:18Z"
+      }
+    },
+    "extra_categories": [
+      {
+        "id": "extra",
+        "name": "Extra",
+        "emoji": "⭐",
+        "description": "Runtime one",
+        "staff_role": "",
+        "subcategories": [
+          {
+            "id": "a",
+            "name": "A",
+            "emoji": "🅰️",
+            "description": "first"
+          }
+        ]
+      }
+    ]
+  },
+  "commissions_runtime": {
+    "enabled": false,
+    "commission_counter": 0,
+    "invoice_counter": 0,
+    "services": [],
+    "open_commissions": {},
+    "invoices": []
+  },
+  "warnings": {},
+  "autorole": {
+    "enabled": false,
+    "role_id": ""
+  },
+  "role_menus": [],
+  "giveaways": [],
+  "invite_counts": {},
+  "no_ping": {
+    "bypass_users": {}
+  },
+  "link_filter": {}
+}

@@ -1,0 +1,173 @@
+{
+  "guild_id": "300000000000000001",
+  "ticket_runtime": {
+    "panel_message_id": "",
+    "ticket_counter": 0,
+    "open_tickets": {}
+  },
+  "commissions_runtime": {
+    "enabled": false,
+    "commission_counter": 0,
+    "invoice_counter": 0,
+    "services": [],
+    "open_commissions": {},
+    "invoices": []
+  },
+  "warnings": {},
+  "autorole": {
+    "enabled": true,
+    "role_id": "500000000000000040"
+  },
+  "role_menus": [
+    {
+      "id": "menu1",
+      "title": "Colours {id}",
+      "description": "",
+      "channel_id": "400000000000000001",
+      "message_id": "900000000000000057",
+      "single_select": false,
+      "roles": [
+        {
+          "role_id": "500000000000000101",
+          "label": "Colour 101",
+          "emoji": ""
+        },
+        {
+          "role_id": "500000000000000102",
+          "label": "Colour 102",
+          "emoji": ""
+        },
+        {
+          "role_id": "500000000000000103",
+          "label": "Colour 103",
+          "emoji": ""
+        },
+        {
+          "role_id": "500000000000000104",
+          "label": "Colour 104",
+          "emoji": ""
+        },
+        {
+          "role_id": "500000000000000105",
+          "label": "Colour 105",
+          "emoji": ""
+        },
+        {
+          "role_id": "500000000000000106",
+          "label": "Colour 106",
+          "emoji": ""
+        },
+        {
+          "role_id": "500000000000000107",
+          "label": "Colour 107",
+          "emoji": ""
+        },
+        {
+          "role_id": "500000000000000108",
+          "label": "Colour 108",
+          "emoji": ""
+        },
+        {
+          "role_id": "500000000000000109",
+          "label": "Colour 109",
+          "emoji": ""
+        },
+        {
+          "role_id": "500000000000000110",
+          "label": "Colour 110",
+          "emoji": ""
+        },
+        {
+          "role_id": "500000000000000111",
+          "label": "Colour 111",
+          "emoji": ""
+        },
+        {
+          "role_id": "500000000000000112",
+          "label": "Colour 112",
+          "emoji": ""
+        },
+        {
+          "role_id": "500000000000000113",
+          "label": "Colour 113",
+          "emoji": ""
+        },
+        {
+          "role_id": "500000000000000114",
+          "label": "Colour 114",
+          "emoji": ""
+        },
+        {
+          "role_id": "500000000000000115",
+          "label": "Colour 115",
+          "emoji": ""
+        },
+        {
+          "role_id": "500000000000000116",
+          "label": "Colour 116",
+          "emoji": ""
+        },
+        {
+          "role_id": "500000000000000117",
+          "label": "Colour 117",
+          "emoji": ""
+        },
+        {
+          "role_id": "500000000000000118",
+          "label": "Colour 118",
+          "emoji": ""
+        },
+        {
+          "role_id": "500000000000000119",
+          "label": "Colour 119",
+          "emoji": ""
+        },
+        {
+          "role_id": "500000000000000120",
+          "label": "Colour 120",
+          "emoji": ""
+        }
+      ]
+    },
+    {
+      "id": "menu2",
+      "title": "Language",
+      "description": "Pick \u003cone\u003e \u0026 only one",
+      "channel_id": "400000000000000005",
+      "message_id": "900000000000000059",
+      "single_select": true,
+      "roles": [
+        {
+          "role_id": "500000000000000201",
+          "label": "🇫🇷 Français",
+          "emoji": ""
+        },
+        {
+          "role_id": "500000000000000202",
+          "label": "English",
+          "emoji": ""
+        },
+        {
+          "role_id": "500000000000000203",
+          "label": "Deutsch",
+          "emoji": ""
+        }
+      ]
+    },
+    {
+      "id": "menu3",
+      "title": "After",
+      "description": "",
+      "channel_id": "",
+      "message_id": "",
+      "single_select": false,
+      "roles": []
+    }
+  ],
+  "giveaways": [],
+  "invite_counts": {},
+  "no_ping": {
+    "bypass_users": {}
+  },
+  "link_filter": {}
+}

@@ -1,0 +1,274 @@
+import "@owcord/native/testing/MockVoice.ow"
+
+# The music side of the harness: a voice server, a Lavalink server on port 2333
+# and audio files. See the "music" verbs in README.md.
+
+global lava_mock_up int: 1
+global lava_mock_resumable int: 1
+global lava_mock_sessions int: 0
+# The connected client, its session, and the player: {track, volume, paused}
+global lava_mock_socket ptr: native_null()
+global lava_mock_session string: ""
+global lava_mock_player ptr: native_null()
+
+fn music_mock_start() -> int:
+  call: mock_voice_start("voice.parity.test")
+  call: ow_rt_on("MOCK_SOCKET", native_callback("mock_voice_gateway"))
+  set lava_mock_player: json_retain(json_object())
+  return: ow_rt_spawn(native_callback("lava_mock_serve"), "")
+
+# ---- Lavalink ----
+
+fn lava_mock_note(route string, body string) -> int:
+  set entry: json_object()
+  call: json_set_text(entry, "route", route)
+  call: json_set_text(entry, "body", body)
+  return: json_push(mock_requests, entry)
+
+fn lava_mock_serve(unused int) -> int:
+  set server: http_listen("127.0.0.1", 2333, 1048576)
+  while: not runtime_stopping()
+    set mark: pool_mark()
+    set request: http_next(server, 100.0)
+    if: request != native_null()
+      if: not lava_mock_up
+        call: request_reply_text(request, 503, "text/plain", "starting")
+      else:
+        if: request_header(request, "sec-websocket-key") != ""
+          call: ow_rt_spawn(native_callback("lava_mock_gateway"), request_share(request))
+        else:
+          call: lava_mock_rest(request)
+    call: pool_release(mark)
+  return: 0
+
+fn lava_mock_gateway(unused int) -> int:
+  set request: request_adopt(task_payload())
+  set hello: json_object()
+  call: json_set_text(hello, "authorization", request_header(request, "authorization"))
+  call: json_set_text(hello, "user", request_header(request, "user-id"))
+  call: json_set_text(hello, "client", request_header(request, "client-name"))
+  call: json_set_text(hello, "session", request_header(request, "session-id"))
+  call: lava_mock_note("LAVALINK CONNECT", json_write(hello, 0))
+  set resumed: "false"
+  if: lava_mock_resumable and lava_mock_session != "" and json_string(hello, "session") == lava_mock_session
+    set resumed: "true"
+  else:
+    set lava_mock_sessions: lava_mock_sessions + 1
+    set lava_mock_session: "lava-" + lava_mock_sessions
+    call: json_remove(lava_mock_player, "track")
+  set socket: request_websocket(request)
+  if: socket == native_null()
+    return: 0
+  set lava_mock_socket: socket
+  call: ws_send(socket, "{\"op\":\"ready\",\"resumed\":" + resumed + ",\"sessionId\":\"" + lava_mock_session + "\"}")
+  call: ws_send(socket, "{\"op\":\"stats\",\"players\":0}")
+  while: not runtime_stopping()
+    if: ws_receive(socket, 200.0) < 0
+      break
+  if: lava_mock_socket == socket
+    set lava_mock_socket: native_null()
+  return: ws_close(socket, 1000)
+
+# "answer GET lavalink/loadtracks 200 {...}" sets what a search finds;
+# "PATCH lavalink/player" (or "lavalink/track", only when a song starts) can be
+# answered with an error in the same way.
+fn lava_mock_rest(request ptr) -> int:
+  set method: request_method(request)
+  set path: request_path(request)
+  set body: blob_as_text(request_body(request))
+  if: request_header(request, "authorization") != "youshallnotpass"
+    return: request_reply_text(request, 401, "text/plain", "")
+  if: path == "/version"
+    return: request_reply_text(request, 200, "text/plain", "4.0.8")
+  set kind: "unknown"
+  if: path == "/v4/loadtracks"
+    set kind: "loadtracks"
+  if: text_find(path, "/players/", 0) > 0
+    set kind: "player"
+  if: regex_test("^/v4/sessions/[^/]+$", path)
+    set kind: "session"
+  # The bots ask for the player every two seconds while a song plays.
+  if: method != "GET" or kind != "player"
+    if: request_query(request) != ""
+      set path: path + "?" + request_query(request)
+    call: lava_mock_note("LAVALINK " + method + " " + path, body)
+  if: kind == "player" and json_has(json_parse(body), "track")
+    if: json_has(mock_answers, method + " lavalink/track")
+      set kind: "track"
+  set answer: json_get(mock_answers, method + " lavalink/" + kind)
+  if: answer != native_null()
+    if: json_flag(answer, "once")
+      call: json_remove(mock_answers, method + " lavalink/" + kind)
+    return: request_reply_text(request, json_number(answer, "status"), "application/json", json_string(answer, "body"))
+  if: kind == "session"
+    return: request_reply_text(request, 200, "application/json", body)
+  if: kind != "player"
+    return: request_reply_text(request, 404, "application/json", "{\"status\":404,\"message\":\"Not found\"}")
+  if: text_find(path, "/v4/sessions/" + lava_mock_session + "/", 0) != 0
+    return: request_reply_text(request, 404, "application/json", "{\"status\":404,\"message\":\"Session not found\"}")
+  if: method == "DELETE"
+    call: json_remove(lava_mock_player, "track")
+    return: request_reply_text(request, 204, "", "")
+  if: method == "PATCH"
+    set change: json_parse(body)
+    if: json_has(change, "track")
+      call: json_set(lava_mock_player, "track", json_get(change, "track"))
+  set state: json_object()
+  call: json_set(state, "track", json_get(lava_mock_player, "track"))
+  call: json_set_bool(state, "paused", 0)
+  call: json_set(state, "state", json_parse("{\"connected\":true,\"position\":1000,\"ping\":5}"))
+  return: request_reply_text(request, 200, "application/json", json_write(state, 0))
+
+fn lava_mock_drop() -> int:
+  set socket: lava_mock_socket
+  set lava_mock_socket: native_null()
+  return: ws_shutdown(socket, 1012)
+
+# The song ends by itself.
+fn lava_mock_end(reason string) -> int:
+  call: json_remove(lava_mock_player, "track")
+  return: ws_send(lava_mock_socket, "{\"op\":\"event\",\"type\":\"TrackEndEvent\",\"guildId\":\"300000000000000001\",\"reason\":\"" + reason + "\"}")
+
+# ---- audio ----
+
+# A tone as a WAV file, served at http://127.0.0.1:8099<path>
+fn music_mock_tone(path string, frequency string, seconds string) -> int:
+  set file: "/tmp/parity-tone" + text_replace(path, "/", "-") + ".wav"
+  set argv: json_parse("[\"ffmpeg\",\"-loglevel\",\"error\",\"-y\",\"-f\",\"lavfi\",\"-i\"]")
+  call: json_push_text(argv, "sine=frequency=" + frequency + ":duration=" + seconds)
+  call: json_push_text(argv, "-ar")
+  call: json_push_text(argv, "48000")
+  call: json_push_text(argv, file)
+  set proc: proc_spawn(argv, 0, 1)
+  while: true
+    set part: proc_read(proc, 4096, 10000.0)
+    if: part == native_null()
+      break
+    if: blob_size(part) == 0
+      break
+    print: "ffmpeg: " + blob_as_text(part)
+  if: proc_close(proc) != 0
+    print: "ERROR cannot make a tone"
+  return: json_set_text(mock_files, path, file)
+
+# The checksum of what ffmpeg made since the last report: see ffmpeg.sh.
+fn music_mock_encoded() -> string:
+  set proc: proc_spawn(json_parse("[\"ffmpeg\",\"reference\"]"), 0, 1)
+  set out: ""
+  while: true
+    set part: proc_read(proc, 4096, 60000.0)
+    if: part == native_null()
+      break
+    if: blob_size(part) == 0
+      break
+    set out: out + blob_as_text(part)
+  call: proc_close(proc)
+  return: text_trim(out, "")
+
+# What arrived since the last report. Waits until the audio has ended: between
+# two songs ffmpeg tries for seven seconds to read on.
+fn music_mock_audio() -> int:
+  set report: voice_peer_report(mock_voice_peer)
+  set until: time_now() + 90.0
+  while: time_now() < until
+    set before: json_number(report, "frames")
+    call: task_sleep(9000.0)
+    set report: voice_peer_report(mock_voice_peer)
+    if: json_number(report, "frames") == before and before > 0
+      break
+  print: "AUDIO " + json_write(report, 0)
+  set shown: json_object()
+  set names: json_parse("[\"frames\",\"digest\",\"encrypted\",\"plain\",\"bad\",\"gaps\",\"reused\"]")
+  set i: 0
+  while: i < json_size(names)
+    set name: json_as_text(json_item(names, i))
+    call: json_set(shown, name, json_get(report, name))
+    set i: i + 1
+  if: json_string(shown, "digest") == music_mock_encoded()
+    call: json_set_text(shown, "digest", "exactly what ffmpeg made")
+  call: lava_mock_note("AUDIO", json_write(shown, 0))
+  return: voice_peer_clear(mock_voice_peer)
+
+# For songs cut short at some moment: only whether there was sound.
+fn music_mock_heard() -> int:
+  # Cut short, so there is nothing to compare: the next check starts afresh.
+  call: music_mock_encoded()
+  set report: voice_peer_report(mock_voice_peer)
+  print: "HEARD " + json_write(report, 0)
+  set shown: json_object()
+  call: json_set_text(shown, "heard", "no")
+  if: json_number(report, "frames") > 0
+    call: json_set_text(shown, "heard", "yes")
+  call: json_set(shown, "bad", json_get(report, "bad"))
+  call: lava_mock_note("HEARD", json_write(shown, 0))
+  return: voice_peer_clear(mock_voice_peer)
+
+# ---- script verbs ----
+
+fn music_mock_voice(options ptr) -> int:
+  set names: json_keys(options)
+  set i: 0
+  while: i < json_size(names)
+    set name: json_as_text(json_item(names, i))
+    call: json_set(mock_voice_options, name, json_get(options, name))
+    set i: i + 1
+  return: 0
+
+fn music_mock_lavalink(words ptr) -> int:
+  switch: json_as_text(json_item(words, 1))
+    case "down":
+      set lava_mock_up: 0
+      return: lava_mock_drop()
+    case "up":
+      set lava_mock_up: 1
+      return: 0
+    case "drop":
+      return: lava_mock_drop()
+    case "forget":
+      # The session is gone, but the client does not know.
+      set lava_mock_session: "forgotten"
+      return: 0
+    case "noresume":
+      set lava_mock_resumable: 0
+      return: 0
+    case "end":
+      return: lava_mock_end(json_as_text(json_item(words, 2)))
+    default:
+      return: -1
+
+# 0 when done, -1 for an unknown verb.
+fn music_mock_play(args string) -> int:
+  set words: text_split(args, " ")
+  set tail: text_sub(args, len(json_as_text(json_item(words, 0))) + 1, -1)
+  switch: json_as_text(json_item(words, 0))
+    case "tone":
+      call: music_mock_tone(json_as_text(json_item(words, 1)), json_as_text(json_item(words, 2)), json_as_text(json_item(words, 3)))
+    case "voice":
+      call: music_mock_voice(json_parse(tail))
+    case "drop":
+      call: mock_voice_drop(text_to_int(json_as_text(json_item(words, 1))), "Closed by the test")
+    case "server":
+      call: mock_voice_server()
+    case "move":
+      call: mock_voice_drop(4014, "Disconnected.")
+      set mock_voice_sessions: mock_voice_sessions + 1
+      call: mock_voice_state(json_as_text(json_item(words, 1)))
+      call: mock_voice_server()
+    case "kick":
+      call: mock_voice_drop(4014, "Disconnected.")
+      call: mock_voice_state("")
+    case "commit":
+      call: mock_voice_commit()
+    case "downgrade":
+      call: mock_voice_downgrade()
+    case "epoch":
+      call: mock_voice_epoch()
+    case "audio":
+      call: music_mock_audio()
+    case "heard":
+      call: music_mock_heard()
+    case "lavalink":
+      return: music_mock_lavalink(words)
+    default:
+      return: -1
+  return: 0

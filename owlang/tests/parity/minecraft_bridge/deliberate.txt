@@ -1,0 +1,33 @@
+DIFFERENT at: chat send s1;;u;;{Alex};;{{"text":"Hi ","extra":[{"text":"all","extra":[{"text":"!"}]},"skipped",{"nope":1}]}}
+  first : POST /channels/400000000000000005/messages {"content":"**Alex**: Hi all!"}
+  second: POST /channels/400000000000000005/messages {"allowed_mentions":{"parse":["users"]},"content":"**Alex**: Hi all!"}
+DIFFERENT at: chat send s1;;u;;{Seven};;{{"text":"I am linked"}}
+  first : POST /channels/400000000000000005/messages {"content":"**Seven** (<@200000000000000007>): I am linked"}
+  second: POST /channels/400000000000000005/messages {"allowed_mentions":{"parse":["users"]},"content":"**Seven** (<@200000000000000007>): I am linked"}
+DIFFERENT at: chat send s1;;u;;{Alex};;{§aGreen <red>red</red> a < b §}
+  first : POST /channels/400000000000000005/messages {"content":"**Alex**: Green red a < b "}
+  second: POST /channels/400000000000000005/messages {"allowed_mentions":{"parse":["users"]},"content":"**Alex**: Green red a < b "}
+DIFFERENT at: chat send s1;;u;;{Alex};;{server};;{ [VIP] };;{raw §atext}
+  first : POST /channels/400000000000000005/messages {"content":"**Alex**: [VIP] raw §atex"}
+  second: POST /channels/400000000000000005/messages {"allowed_mentions":{"parse":["users"]},"content":"**Alex**: [VIP] raw §atex"}
+DIFFERENT at: chat send s1;;u;;{Alex};;{server};;{};;{no prefix}
+  first : POST /channels/400000000000000005/messages {"content":"**Alex**: no prefix"}
+  second: POST /channels/400000000000000005/messages {"allowed_mentions":{"parse":["users"]},"content":"**Alex**: no prefix"}
+DIFFERENT at: chat send s1;;u;;{Alex};;{{"text":"five"}};;{x}
+  first : POST /channels/400000000000000005/messages {"content":"**Alex**: five"}
+  second: POST /channels/400000000000000005/messages {"allowed_mentions":{"parse":["users"]},"content":"**Alex**: five"}
+DIFFERENT at: chat send s1;;u;;{Alex};;{{"text":"@everyone @here <@&500000000000000010> <@200000000000000001>"}}
+  first : POST /channels/400000000000000005/messages {"content":"**Alex**: @everyone @here <@&500000000000000010> <@200000000000000001>"}
+  second: POST /channels/400000000000000005/messages {"allowed_mentions":{"parse":["users"]},"content":"**Alex**: @everyone @here <@&500000000000000010> <@200000000000000001>"}
+DIFFERENT at: chat send CHANMSG;;s1;;u;;{server};;{Alex};;{global};;{{"text":"on global"}}
+  first : POST /channels/400000000000000005/messages {"content":"**Alex**: on global"}
+  second: POST /channels/400000000000000005/messages {"allowed_mentions":{"parse":["users"]},"content":"**Alex**: on global"}
+DIFFERENT at: chat send s1;;u;;{Alex};;{{"text":"refused"}}
+  first : POST /channels/400000000000000005/messages {"content":"**Alex**: refused"}
+  second: POST /channels/400000000000000005/messages {"allowed_mentions":{"parse":["users"]},"content":"**Alex**: refused"}
+DIFFERENT at: chat send s1;;u;;{Alex};;{{"text":"still here"}}
+  first : POST /channels/400000000000000005/messages {"content":"**Alex**: still here"}
+  second: POST /channels/400000000000000005/messages {"allowed_mentions":{"parse":["users"]},"content":"**Alex**: still here"}
+DIFFERENT at: chat send s1;;u;;{Alex};;{{"text":"after the break"}}
+  first : POST /channels/400000000000000005/messages {"content":"**Alex**: after the break"}
+  second: POST /channels/400000000000000005/messages {"allowed_mentions":{"parse":["users"]},"content":"**Alex**: after the break"}

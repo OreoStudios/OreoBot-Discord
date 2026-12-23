@@ -1,0 +1,223 @@
+import "Gateway.ow"
+
+# Two ways to take crypto: hosted Coinbase Commerce charges (an API key), or
+# receive addresses on a Coinbase account (a CDP key, which wins when both are set).
+
+# ---- Commerce ----
+
+# Returns {status, body} or {error}.
+fn coinbase_call(method string, path string, payload ptr) -> ptr:
+  set body: native_null()
+  if: payload != native_null()
+    set body: blob_text(json_write(payload, 0))
+  set url: "https://api.commerce.coinbase.com" + path
+  set reply: gateway_call(method, url, "X-CC-Api-Key: " + cfg_text("payment.coinbase.api_key") + "\nX-CC-Version: 2018-03-22\nContent-Type: application/json", body)
+  if: http_status(reply) == 0
+    return: gateway_failed(gateway_unreachable(method, url, reply))
+  set out: json_object()
+  call: json_set_int(out, "status", http_status(reply))
+  call: json_set_text(out, "body", http_body(reply))
+  return: out
+
+# Returns {id, url} or {error}.
+fn coinbase_create(invoice ptr) -> ptr:
+  set tag: invoice_tag(json_number(invoice, "number"))
+  set price: json_object()
+  call: json_set_text(price, "amount", text_fixed(gateway_total(invoice, cfg_float("payment.coinbase.handling_fee")), 2))
+  call: json_set_text(price, "currency", gateway_currency(invoice, "coinbase"))
+  set about: json_object()
+  call: json_set_text(about, "invoice_id", tag)
+  call: json_set_text(about, "client_discord_id", json_string(invoice, "client_id"))
+  set charge: json_object()
+  call: json_set_text(charge, "name", json_string(invoice, "description"))
+  call: json_set_text(charge, "description", "Commission invoice " + tag)
+  call: json_set_text(charge, "pricing_type", "fixed_price")
+  call: json_set(charge, "local_price", price)
+  call: json_set(charge, "metadata", about)
+  set made: coinbase_call("POST", "/charges", charge)
+  if: gateway_problem(made) != ""
+    return: gateway_failed("coinbase create charge: " + gateway_problem(made))
+  if: json_number(made, "status") != 201
+    return: gateway_failed("coinbase (HTTP " + json_number(made, "status") + "): " + json_string(made, "body"))
+  set problem: gateway_json_problem(json_string(made, "body"))
+  if: problem != ""
+    return: gateway_failed(problem)
+  set data: json_get(json_parse(json_string(made, "body")), "data")
+  set out: json_object()
+  call: json_set_text(out, "id", json_string(data, "id"))
+  call: json_set_text(out, "url", json_string(data, "hosted_url"))
+  return: out
+
+# Returns {status}, the newest entry of the charge's timeline, or {error}.
+fn coinbase_status(charge string) -> ptr:
+  set got: coinbase_call("GET", "/charges/" + gateway_part(charge), native_null())
+  if: gateway_problem(got) != ""
+    return: got
+  set timeline: json_get(json_get(json_parse(json_string(got, "body")), "data"), "timeline")
+  set out: json_object()
+  call: json_set_text(out, "status", "NEW")
+  if: json_size(timeline) > 0
+    call: json_set_text(out, "status", json_string(json_item(timeline, json_size(timeline) - 1), "status"))
+  return: out
+
+fn coinbase_signed(body ptr, header string, secret string) -> int:
+  return: crypto_equal(header, blob_hex(crypto_hmac("sha256", blob_text(secret), body)))
+
+# ---- CDP receive addresses ----
+
+# Base64 of the Ed25519 seed; "" while the address flow is off.
+global cdp_seed string: ""
+# asset code -> account id
+global cdp_accounts ptr: native_null()
+
+# Returns "" or why the key cannot be used.
+fn cdp_start() -> string:
+  set cdp_accounts: json_retain(json_object())
+  set key: blob_from_base64(regex_replace("\\s+", cfg_text("payment.coinbase.cdp_private_key"), ""))
+  if: key == native_null()
+    return: "coinbase cdp: decode private key: illegal base64 data"
+  if: blob_size(key) != 32 and blob_size(key) != 64
+    return: "coinbase cdp: unexpected Ed25519 key length " + blob_size(key) + " (want 32 or 64)"
+  set cdp_seed: blob_base64(blob_slice(key, 0, 32), 0)
+  return: ""
+
+fn cdp_ready() -> int:
+  return: cdp_seed != ""
+
+# A two-minute EdDSA token that is valid for one method and path.
+fn cdp_token(method string, path string) -> string:
+  set name: text_trim(cfg_text("payment.coinbase.cdp_key_name"), "")
+  set header: json_object()
+  call: json_set_text(header, "alg", "EdDSA")
+  call: json_set_text(header, "kid", name)
+  call: json_set_text(header, "nonce", blob_hex(blob_random(8)))
+  call: json_set_text(header, "typ", "JWT")
+  set now: text_to_float(gateway_whole(time_now()))
+  set audience: json_array()
+  call: json_push_text(audience, "cdp_service")
+  set claims: json_object()
+  call: json_set(claims, "aud", audience)
+  call: json_set_float(claims, "exp", now + 120.0)
+  call: json_set_text(claims, "iss", "cdp")
+  call: json_set_float(claims, "nbf", now)
+  call: json_set_text(claims, "sub", name)
+  call: json_set_text(claims, "uri", method + " api.coinbase.com" + path)
+  set signed: blob_base64(blob_text(json_write(header, 0)), 1) + "." + blob_base64(blob_text(json_write(claims, 0)), 1)
+  return: signed + "." + blob_base64(crypto_ed25519_sign(blob_from_base64(cdp_seed), blob_text(signed)), 1)
+
+# Returns {status, body} or {error}. The token covers the path without its query.
+fn cdp_call(method string, path string, payload ptr) -> ptr:
+  set body: native_null()
+  if: payload != native_null()
+    set body: blob_text(json_write(payload, 0))
+  set url: "https://api.coinbase.com" + path
+  set reply: gateway_call(method, url, "Authorization: Bearer " + cdp_token(method, regex_replace("\\?.*$", path, "")) + "\nContent-Type: application/json\nCB-VERSION: 2024-01-01", body)
+  if: http_status(reply) == 0
+    return: gateway_failed(gateway_unreachable(method, url, reply))
+  set out: json_object()
+  call: json_set_int(out, "status", http_status(reply))
+  call: json_set_text(out, "body", http_body(reply))
+  return: out
+
+# Returns {price} for one unit of the asset, or {error}.
+fn cdp_spot_price(asset string, fiat string) -> ptr:
+  set url: "https://api.coinbase.com/v2/prices/" + gateway_part(asset) + "-" + gateway_part(text_upper(fiat)) + "/spot"
+  set reply: gateway_call("GET", url, "", native_null())
+  if: http_status(reply) == 0
+    return: gateway_failed(gateway_unreachable("GET", url, reply))
+  set what: "coinbase spot price " + asset + "-" + fiat
+  if: http_status(reply) != 200
+    return: gateway_failed(what + " (HTTP " + http_status(reply) + "): " + http_body(reply))
+  set problem: gateway_json_problem(http_body(reply))
+  if: problem != ""
+    return: gateway_failed(problem)
+  set amount: json_string(json_get(json_parse(http_body(reply)), "data"), "amount")
+  if: text_to_float(amount) <= 0.0
+    return: gateway_failed(what + ": invalid amount " + json_write(json_text(amount), 0))
+  set out: json_object()
+  call: json_set_float(out, "price", text_to_float(amount))
+  return: out
+
+# Returns {id} of the wallet that holds the asset, or {error}.
+fn cdp_account(asset string) -> ptr:
+  set out: json_object()
+  if: json_has(cdp_accounts, asset)
+    call: json_set_text(out, "id", json_string(cdp_accounts, asset))
+    return: out
+  set path: "/v2/accounts?limit=100"
+  set pages: 0
+  while: path != "" and pages < 100
+    set got: cdp_call("GET", path, native_null())
+    if: gateway_problem(got) != ""
+      return: got
+    if: json_number(got, "status") != 200
+      return: gateway_failed("coinbase list accounts (HTTP " + json_number(got, "status") + "): " + json_string(got, "body"))
+    set problem: gateway_json_problem(json_string(got, "body"))
+    if: problem != ""
+      return: gateway_failed(problem)
+    set page: json_parse(json_string(got, "body"))
+    set accounts: json_get(page, "data")
+    set i: 0
+    while: i < json_size(accounts)
+      set account: json_item(accounts, i)
+      if: text_upper(json_string(json_get(account, "currency"), "code")) == asset
+        call: json_set_text(cdp_accounts, asset, json_string(account, "id"))
+        call: json_set_text(out, "id", json_string(account, "id"))
+        return: out
+      set i: i + 1
+    set path: json_string(json_get(page, "pagination"), "next_uri")
+    set pages: pages + 1
+  return: gateway_failed("coinbase: no " + asset + " account found on this Coinbase profile")
+
+# Returns {address, id} of a fresh address, or {error}. network may be "".
+fn cdp_address(account string, name string, network string) -> ptr:
+  set wish: json_object()
+  call: json_set_text(wish, "name", name)
+  if: network != ""
+    call: json_set_text(wish, "network", network)
+  set made: cdp_call("POST", "/v2/accounts/" + gateway_part(account) + "/addresses", wish)
+  if: gateway_problem(made) != ""
+    return: made
+  if: json_number(made, "status") != 200 and json_number(made, "status") != 201
+    return: gateway_failed("coinbase create address (HTTP " + json_number(made, "status") + "): " + json_string(made, "body"))
+  set problem: gateway_json_problem(json_string(made, "body"))
+  if: problem != ""
+    return: gateway_failed(problem)
+  set data: json_get(json_parse(json_string(made, "body")), "data")
+  if: json_string(data, "address") == ""
+    return: gateway_failed("coinbase create address: empty address in response: " + json_string(made, "body"))
+  set out: json_object()
+  call: json_set_text(out, "address", json_string(data, "address"))
+  call: json_set_text(out, "id", json_string(data, "id"))
+  return: out
+
+# Returns {total} received at an address in finished transfers, or {error}.
+fn cdp_received(account string, address string) -> ptr:
+  set got: cdp_call("GET", "/v2/accounts/" + gateway_part(account) + "/addresses/" + gateway_part(address) + "/transactions", native_null())
+  if: gateway_problem(got) != ""
+    return: got
+  if: json_number(got, "status") != 200
+    return: gateway_failed("coinbase address transactions (HTTP " + json_number(got, "status") + "): " + json_string(got, "body"))
+  set problem: gateway_json_problem(json_string(got, "body"))
+  if: problem != ""
+    return: gateway_failed(problem)
+  set moves: json_get(json_parse(json_string(got, "body")), "data")
+  set total: 0.0
+  set i: 0
+  while: i < json_size(moves)
+    set move: json_item(moves, i)
+    set state: json_string(move, "status")
+    set amount: text_to_float(json_string(json_get(move, "amount"), "amount"))
+    if: (state == "completed" or state == "confirmed") and amount > 0.0
+      set total: total + amount
+    set i: i + 1
+  set out: json_object()
+  call: json_set_float(out, "total", total)
+  return: out
+
+# 8 decimals, 2 for stablecoins; trailing zeros go, but two decimals stay.
+fn crypto_amount(asset string, amount float) -> string:
+  set decimals: 8
+  if: regex_test("^(USDC|USDT|DAI|EURC)$", text_upper(asset))
+    set decimals: 2
+  return: regex_replace("(\\.\\d\\d\\d*?)0+$", text_fixed(amount, decimals), "$1")

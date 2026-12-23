@@ -1,0 +1,26 @@
+#!/bin/bash
+# Stands in for yt-dlp: answers by the last argument and logs how it was called.
+echo "$*" >> yt-dlp.calls
+Q="${!#}"
+song() { printf '{"title":"%s","webpage_url":"https://tube.test/%s","url":"%s","duration":%s}\n' "$1" "$2" "$3" "$4"; }
+case "$Q" in
+  ytsearch1:tone) song "Tone & <b>" tone http://127.0.0.1:8099/tone 125.7;;
+  ytsearch1:minute) song "Minute" minute http://127.0.0.1:8099/minute 60;;
+  ytsearch1:twelve) song "Twelve" twelve http://127.0.0.1:8099/twelve 50;;
+  ytsearch1:second) song "Second" second http://127.0.0.1:8099/second 61;;
+  ytsearch1:third) song "Third" third http://127.0.0.1:8099/tone 100;;
+  ytsearch1:nourl) song "No stream" again "" 90;;
+  https://tube.test/again) song "Again" again http://127.0.0.1:8099/second 90;;
+  ytsearch1:gone) song "Gone" gone http://127.0.0.1:8099/missing 90;;
+  ytsearch1:long) song "Long" long http://127.0.0.1:8099/tone 3700;;
+  ytsearch1:short) song "Short" short http://127.0.0.1:8099/tone 30;;
+  ytsearch1:broken) echo "oops no json";;
+  ytsearch1:cut) printf '{"title":"x"';;
+  ytsearch1:empty) echo "nothing found" >&2;;
+  ytsearch1:fails) echo "ERROR: [youtube] Video unavailable" >&2; exit 1;;
+  ytsearch1:quiet) exit 7;;
+  https://artist.bandcamp.com/track/x) song "Camp" camp http://127.0.0.1:8099/second 99;;
+  scsearch5:*) song One one http://127.0.0.1:8099/tone 100; song Two two http://127.0.0.1:8099/tone 100;;
+  https://soundcloud.com/a/preview) song Preview p https://cf-preview-media.sndcdn.com/x 100;;
+  *) echo "ERROR: unsupported: $Q" >&2; exit 1;;
+esac

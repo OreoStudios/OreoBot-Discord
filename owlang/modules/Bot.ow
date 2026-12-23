@@ -1,0 +1,187 @@
+import "Utility.ow"
+import "Community.ow"
+import "Moderation.ow"
+import "Protection.ow"
+import "Tickets.ow"
+import "Commissions.ow"
+import "Payments.ow"
+import "Roles.ow"
+import "Giveaways.ow"
+import "Github.ow"
+import "Minecraft.ow"
+import "Music.ow"
+
+# Connects Discord events to the features. Each handler below runs as its own
+# task, so a slow request never holds up the next event.
+
+# Same order as the Go bot, so Discord shows no change.
+fn bot_commands() -> ptr:
+  set commands: json_array()
+  call: moderation_commands(commands)
+  call: tickets_commands(commands)
+  call: commissions_commands(commands)
+  call: utility_commands(commands)
+  call: roles_commands(commands)
+  call: giveaways_commands(commands)
+  call: invites_commands(commands)
+  call: protection_commands(commands)
+  call: verify_commands(commands)
+  call: minecraft_commands(commands)
+  call: music_commands(commands)
+  call: github_commands(commands)
+  call: custom_commands(commands)
+  return: commands
+
+# Every *_slash, *_component, *_modal and *_typing function returns 1 when the
+# name was its own.
+fn bot_slash(event ptr) -> int:
+  set name: json_string(json_get(event, "data"), "name")
+  if: moderation_slash(name, event) or tickets_slash(name, event) or commissions_slash(name, event) or giveaways_slash(name, event)
+    return: 1
+  if: minecraft_slash(name, event) or music_slash(name, event) or roles_slash(name, event) or protection_slash(name, event) or github_slash(name, event)
+    return: 1
+  switch: name
+    case "say":
+      return: utility_say(event)
+    case "embed":
+      return: utility_embed(event)
+    case "renamechannel":
+      return: utility_rename(event)
+    case "invites":
+      return: invites_show(event)
+    case "resetinvites":
+      return: invites_reset(event)
+    case "verify":
+      return: verify_run(event)
+    default:
+      if: custom_run(name, event)
+        return: 1
+  return: log_line("WARN", "unknown command name=" + name)
+
+fn bot_component(event ptr) -> int:
+  set id: discord_custom_id(event)
+  if: tickets_component(id, event) or commissions_component(id, event) or giveaways_component(id, event) or roles_component(id, event) or minecraft_component(id, event)
+    return: 1
+  call: log_line("WARN", "unknown component custom_id=" + id)
+  return: respond(event, "⚠️ This button is no longer valid. Please use the latest panel.", 1)
+
+fn bot_modal(event ptr) -> int:
+  set id: discord_custom_id(event)
+  if: commissions_modal(id, event)
+    return: 1
+  return: log_line("WARN", "unknown modal custom_id=" + id)
+
+fn bot_typing(event ptr) -> int:
+  set name: json_string(json_get(event, "data"), "name")
+  if: name == "verify"
+    return: verify_typing(event)
+  return: commissions_typing(name, event)
+
+# ---- event handlers ----
+
+fn on_interaction(unused int) -> int:
+  set event: discord_event()
+  if: guild_of(event) == ""
+    return: 0
+  switch: json_number(event, "type")
+    case 2:
+      return: bot_slash(event)
+    case 3:
+      return: bot_component(event)
+    case 4:
+      return: bot_typing(event)
+    case 5:
+      return: bot_modal(event)
+    default:
+      return: 0
+
+# One task per feature: none of them waits for another, as in the Go bot.
+fn on_message(unused int) -> int:
+  call: ow_rt_spawn(native_callback("on_message_protection"), task_payload())
+  call: ow_rt_spawn(native_callback("on_message_counting"), task_payload())
+  call: ow_rt_spawn(native_callback("on_message_tickets"), task_payload())
+  call: ow_rt_spawn(native_callback("on_message_commissions"), task_payload())
+  call: ow_rt_spawn(native_callback("on_message_minecraft"), task_payload())
+  return: 0
+
+fn on_message_protection(unused int) -> int:
+  return: protection_message(discord_event())
+
+fn on_message_counting(unused int) -> int:
+  return: counting_message(discord_event())
+
+fn on_message_tickets(unused int) -> int:
+  return: tickets_message(discord_event())
+
+fn on_message_commissions(unused int) -> int:
+  return: commissions_message(discord_event())
+
+fn on_message_minecraft(unused int) -> int:
+  return: minecraft_message(discord_event())
+
+# A link or a scam can also be edited in afterwards.
+fn on_message_edit(unused int) -> int:
+  return: protection_edited(discord_event())
+
+fn on_member_join(unused int) -> int:
+  call: ow_rt_spawn(native_callback("on_member_join_invites"), task_payload())
+  call: greet_member("welcome", discord_event())
+  return: roles_joined(discord_event())
+
+fn on_member_join_invites(unused int) -> int:
+  return: invites_joined(discord_event())
+
+fn on_member_leave(unused int) -> int:
+  return: greet_member("leave", discord_event())
+
+fn on_guild(unused int) -> int:
+  return: invites_remember(json_string(discord_event(), "id"))
+
+fn on_invite(unused int) -> int:
+  return: invites_remember(guild_of(discord_event()))
+
+fn on_ban(unused int) -> int:
+  return: minecraft_ban(discord_event(), 1)
+
+fn on_unban(unused int) -> int:
+  return: minecraft_ban(discord_event(), 0)
+
+fn on_voice_state(unused int) -> int:
+  return: music_voice_state(discord_event())
+
+fn on_voice_server(unused int) -> int:
+  return: music_voice_server(discord_event())
+
+# Call once, after the configuration and storage are loaded and before the
+# gateway connects.
+fn bot_register() -> int:
+  call: minecraft_start()
+  call: protection_start()
+  call: community_start()
+  call: ow_rt_on("INTERACTION_CREATE", native_callback("on_interaction"))
+  call: ow_rt_on("MESSAGE_CREATE", native_callback("on_message"))
+  call: ow_rt_on("MESSAGE_UPDATE", native_callback("on_message_edit"))
+  call: ow_rt_on("GUILD_MEMBER_ADD", native_callback("on_member_join"))
+  call: ow_rt_on("GUILD_MEMBER_REMOVE", native_callback("on_member_leave"))
+  call: ow_rt_on("GUILD_BAN_ADD", native_callback("on_ban"))
+  call: ow_rt_on("GUILD_BAN_REMOVE", native_callback("on_unban"))
+  call: ow_rt_on("GUILD_CREATE", native_callback("on_guild"))
+  call: ow_rt_on("INVITE_CREATE", native_callback("on_invite"))
+  call: ow_rt_on("INVITE_DELETE", native_callback("on_invite"))
+  call: ow_rt_on("VOICE_STATE_UPDATE", native_callback("on_voice_state"))
+  call: ow_rt_on("VOICE_SERVER_UPDATE", native_callback("on_voice_server"))
+  return: 0
+
+# Work that needs the gateway: restored timers, pollers, web servers.
+fn bot_online() -> int:
+  call: giveaways_online()
+  call: minecraft_online()
+  call: music_online()
+  call: payments_online()
+  return: github_online()
+
+fn bot_offline() -> int:
+  call: music_offline()
+  call: minecraft_offline()
+  call: payments_offline()
+  return: github_offline()

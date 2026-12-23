@@ -1,0 +1,88 @@
+import "Tickets.ow"
+import "Invoices.ow"
+
+# Texts, buttons and lookups that all commission files use.
+
+# channel id -> commission ticket
+fn commission_open_list(guild string) -> ptr:
+  return: json_get(commission_state(guild), "open_commissions")
+
+# A copy that stays as it is while requests run, native_null() when not open.
+fn commission_find(guild string, channel string) -> ptr:
+  return: json_copy(json_get(commission_open_list(guild), channel))
+
+fn commission_is_channel(guild string, channel string) -> int:
+  return: json_has(commission_open_list(guild), channel)
+
+# Service from config.json by its exact name.
+fn commission_find_service_by_name(name string) -> ptr:
+  return: list_by(cfg("commissions.services"), "name", name)
+
+# ---- text ----
+
+# At most limit bytes; a character cut in half becomes "�".
+fn commission_cut(text string, limit int) -> string:
+  if: text_size(text) <= limit
+    return: text
+  return: blob_as_text(blob_text(text_sub(text, 0, limit)))
+
+fn commission_truncate(text string, limit int) -> string:
+  if: text_size(text) <= limit
+    return: text
+  return: commission_cut(text, limit - 3) + "..."
+
+# Embed fields hold 1024 characters and may not be empty.
+fn commission_safe_value(text string) -> string:
+  return: commission_truncate(first_text(text_trim(text, ""), "*None provided*"), 1024)
+
+fn commission_number(ticket ptr) -> string:
+  return: text_pad(json_number(ticket, "number"), 4)
+
+# Emoji typed as ":name:" in the form that embeds show, "<:name:id>". Other
+# text stays as it is.
+fn commission_resolve_emoji(guild string, emoji string) -> string:
+  set typed: text_trim(emoji, "")
+  if: text_size(typed) < 3 or not starts_with(typed, ":") or not ends_with(typed, ":")
+    return: emoji
+  set known: json_get(discord_guild(guild), "emojis")
+  if: json_size(known) == 0
+    set known: json_get(discord_fetch_guild(guild), "emojis")
+  set name: text_lower(text_trim(typed, ":"))
+  set i: 0
+  while: i < json_size(known)
+    set item: json_item(known, i)
+    if: text_lower(json_string(item, "name")) == name
+      if: json_flag(item, "animated")
+        return: "<a:" + json_string(item, "name") + ":" + json_string(item, "id") + ">"
+      return: "<:" + json_string(item, "name") + ":" + json_string(item, "id") + ">"
+    set i: i + 1
+  return: emoji
+
+# ---- buttons ----
+
+# A row with one button per language, when there is more than one.
+fn commission_language_row(message ptr, prefix string) -> int:
+  set buttons: invoice_language_buttons_prefix(prefix)
+  if: json_size(buttons) == 0
+    return: 0
+  return: json_set(discord_row(message), "components", buttons)
+
+fn commission_channel_url(guild string, channel string) -> string:
+  return: "https://discord.com/channels/" + guild + "/" + channel
+
+# Buttons below the log message. quoting: 1 while freelancers may send quotes,
+# 0 once one was accepted. thread "" leaves the thread link out.
+fn commission_log_buttons(message ptr, guild string, channel string, thread string, quoting int) -> int:
+  set row: discord_row(message)
+  if: quoting
+    call: discord_button(row, 1, "Send Quote", "commission_quote_btn:" + channel, "")
+  else:
+    call: discord_button(row, 5, "View Commission", commission_channel_url(guild, channel), "")
+  if: thread != ""
+    call: discord_button(row, 5, "Open Thread", commission_channel_url(guild, thread), "")
+  return: 0
+
+fn commission_edit_log_buttons(guild string, ticket ptr, quoting int) -> int:
+  set message: json_object()
+  call: commission_log_buttons(message, guild, json_string(ticket, "channel_id"), json_string(ticket, "discussion_thread_id"), quoting)
+  return: discord_ok(discord_edit_message(json_string(ticket, "log_channel_id"), json_string(ticket, "log_message_id"), message))

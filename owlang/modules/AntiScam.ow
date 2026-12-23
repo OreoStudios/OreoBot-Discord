@@ -1,0 +1,312 @@
+import "Guard.ow"
+
+# Scores messages for scam signals: known phishing domains, lookalike domains,
+# scam phrases (in text and images) and risky accounts.
+
+global antiscam_domains ptr: native_null()
+global antiscam_phrases ptr: native_null()
+# Domains of the community lists as {domain: 1}, replaced by every refresh.
+global antiscam_feed ptr: native_null()
+
+fn antiscam_start() -> int:
+  set antiscam_feed: json_retain(json_object())
+  set antiscam_domains: json_retain(json_object())
+  # Subdomains count too. anti_scam.extra_domains adds to this list.
+  set listed: text_fields("discordnitro.info discord-nitro.info discordnitro.gift discord-gift.ru discordgift.ru discord-gifts.com discordgifts.com dlscord.gift dlscord.com dlscord-nitro.com discocrd.gift discrod.gift discordapp.gift discord-app.online discordc.gift discrodgifts.com discordnitro.com.ru nitro-discord.info discords.gift discordgive.com discordgiveaway.com steamcommunity.ru steamcommunnity.com steamcomminuty.com steamcommmunity.com steancommunity.com steam-community.ru stearmcommunity.com steampowered.ru steamgift.com steamnitro.com free-nitro.ru free-discord.com nitro-gift.ru gift-nitro.com click-nitro.com airdrop-discord.com crypto-airdrop.info")
+  set i: 0
+  while: i < json_size(listed)
+    call: json_set_int(antiscam_domains, json_as_text(json_item(listed, i)), 1)
+    set i: i + 1
+  # anti_scam.extra_keywords adds to this list.
+  set antiscam_phrases: json_retain(json_parse("[\"free nitro\",\"free discord nitro\",\"nitro giveaway\",\"discord nitro\",\"claim your nitro\",\"get nitro free\",\"steam gift\",\"free steam\",\"gift card\",\"free gift\",\"who is first\",\"first come first serve\",\"airdrop\",\"claim your reward\",\"you have been selected\",\"congratulations you won\",\"@everyone free\",\"@everyone gift\",\"crypto giveaway\",\"double your\",\"presale\",\"connect your wallet\",\"verify your wallet\"]"))
+  if: not cfg_flag("anti_scam.enabled")
+    return: 0
+  call: log_line("INFO", "anti-scam active threshold=" + antiscam_setting("score_threshold", 2) + " ocr=" + cfg_flag("anti_scam.ocr.enabled"))
+  if: cfg_flag("anti_scam.feed.enabled")
+    call: ow_rt_spawn(native_callback("antiscam_feed_task"), "")
+  return: 0
+
+# A number above zero from the anti_scam section, or the default.
+fn antiscam_setting(name string, missing int) -> int:
+  if: cfg_int("anti_scam." + name) > 0
+    return: cfg_int("anti_scam." + name)
+  return: missing
+
+# ---- domains ----
+
+# True when the host or one of its parent domains is in the set.
+fn antiscam_in_set(host string, set_of ptr) -> int:
+  while: host != ""
+    if: json_has(set_of, host)
+      return: 1
+    set dot: text_find(host, ".", 0)
+    if: dot < 0
+      return: 0
+    set host: text_sub(host, dot + 1, -1)
+  return: 0
+
+fn antiscam_is_phishing(host string) -> int:
+  if: antiscam_in_set(host, antiscam_domains) or antiscam_in_set(host, antiscam_feed)
+    return: 1
+  set extra: cfg("anti_scam.extra_domains")
+  set i: 0
+  while: i < json_size(extra)
+    set domain: link_host(json_as_text(json_item(extra, i)))
+    if: domain != "" and (host == domain or ends_with(host, "." + domain))
+      return: 1
+    set i: i + 1
+  return: 0
+
+fn antiscam_is_official(host string) -> int:
+  return: regex_test("^(?:.*\\.)?(?:discord\\.(?:com|gg|gift)|discordapp\\.com|steamcommunity\\.com|steampowered\\.com|steamgames\\.com)\\z", host)
+
+# A host that imitates a protected brand: a few letters off an official domain,
+# or the brand inside another name.
+fn antiscam_is_lookalike(host string) -> int:
+  if: starts_with(host, "www.")
+    set host: text_sub(host, 4, -1)
+  if: host == "" or antiscam_is_official(host)
+    return: 0
+  set shape: links_skeleton(host)
+  # Other letters that read exactly like the official name.
+  if: antiscam_is_official(shape)
+    return: 1
+  set shape: text_replace(text_replace(text_replace(shape, "0", "o"), "1", "l"), "3", "e")
+  set shape: text_replace(text_replace(text_replace(text_replace(shape, "4", "a"), "5", "s"), "rn", "m"), "vv", "w")
+  if: contains(shape, "discord") or contains(shape, "steamcommunity") or contains(shape, "nitro")
+    return: 1
+  set official: text_fields("discord.com discord.gg discordapp.com discord.gift steamcommunity.com steampowered.com steamgames.com")
+  set i: 0
+  while: i < json_size(official)
+    if: antiscam_distance(shape, json_as_text(json_item(official, i)), 2) <= 2
+      return: 1
+    set i: i + 1
+  return: 0
+
+# Edit distance in bytes; any number above limit when it is larger than that.
+fn antiscam_distance(left string, right string, limit int) -> int:
+  if: text_size(left) - text_size(right) > limit or text_size(right) - text_size(left) > limit
+    return: limit + 1
+  set a: blob_text(left)
+  set b: blob_text(right)
+  set row: json_array()
+  set j: 0
+  while: j <= text_size(right)
+    call: json_push(row, json_int(j))
+    set j: j + 1
+  set i: 1
+  while: i <= text_size(left)
+    set corner: i - 1
+    set last: i
+    call: json_put(row, 0, json_int(i))
+    set j: 1
+    while: j <= text_size(right)
+      set above: json_as_int(json_item(row, j))
+      set best: corner + (blob_int(a, i - 1, 1, 1) != blob_int(b, j - 1, 1, 1))
+      if: above + 1 < best
+        set best: above + 1
+      if: last + 1 < best
+        set best: last + 1
+      call: json_put(row, j, json_int(best))
+      set corner: above
+      set last: best
+      set j: j + 1
+    set i: i + 1
+  return: json_as_int(json_item(row, text_size(right)))
+
+# ---- community lists ----
+
+fn antiscam_feed_task(unused int) -> int:
+  while: not runtime_stopping()
+    set mark: pool_mark()
+    call: antiscam_refresh(cfg("anti_scam.feed.urls"))
+    call: pool_release(mark)
+    call: discord_pause(60000.0 * antiscam_setting("feed.refresh_minutes", 360))
+  return: 0
+
+# Reads every list and replaces the set. A list that fails is skipped, and when
+# all fail the previous set stays.
+fn antiscam_refresh(urls ptr) -> int:
+  if: json_size(urls) == 0
+    set urls: json_parse("[\"https://raw.githubusercontent.com/Discord-AntiScam/scam-links/main/list.json\"]")
+  set merged: json_object()
+  set i: 0
+  while: i < json_size(urls)
+    call: antiscam_feed_add(merged, antiscam_fetch(json_as_text(json_item(urls, i))))
+    set i: i + 1
+  if: json_size(merged) == 0
+    return: log_line("WARN", "phishing feed refresh returned no domains; keeping previous set")
+  set old: antiscam_feed
+  set antiscam_feed: json_retain(merged)
+  call: json_release(old)
+  return: log_line("INFO", "phishing feed synced domains=" + json_size(merged) + " sources=" + json_size(urls))
+
+# Lists hold tens of thousands of domains: let other tasks run in between.
+fn antiscam_feed_add(merged ptr, listed ptr) -> int:
+  set i: 0
+  while: i < json_size(listed)
+    set mark: pool_mark()
+    set stop: i + 500
+    while: i < stop and i < json_size(listed)
+      set host: link_host(json_as_text(json_item(listed, i)))
+      if: host != ""
+        call: json_set(merged, host, native_null())
+      set i: i + 1
+    call: pool_release(mark)
+    call: task_sleep(1.0)
+  return: 0
+
+# A JSON array of domains, or one domain per line with # comments.
+fn antiscam_fetch(url string) -> ptr:
+  set reply: http_request("GET", url, "", native_null(), json_parse("{\"timeout_ms\":30000,\"max_bytes\":67108864,\"redirects\":10}"))
+  if: http_status(reply) != 200
+    call: log_line("DEBUG", "phishing feed fetch failed url=" + url + " status=" + http_status(reply) + " " + http_error(reply))
+    return: json_array()
+  set body: text_trim(blob_as_text(http_blob(reply)), "")
+  set listed: json_parse(body)
+  if: json_kind(listed) == "array"
+    return: listed
+  return: text_split(regex_replace("(?m)^[ \\t]*#.*$", body, ""), "\n")
+
+# ---- scoring ----
+
+# text -> {score, reasons}
+fn antiscam_score(text string, everyone int) -> ptr:
+  set result: json_object()
+  call: json_set_int(result, "score", 0)
+  call: json_set(result, "reasons", json_array())
+  set linked: 0
+  set urls: find_urls(text)
+  set hosts: json_array()
+  set i: 0
+  while: i < json_size(urls)
+    set host: link_host(json_as_text(json_item(urls, i)))
+    if: host != ""
+      set linked: 1
+      call: json_push_text(hosts, host)
+      call: antiscam_score_host(result, host)
+    set i: i + 1
+  set hidden: links_hidden(text)
+  set i: 0
+  while: i < json_size(hidden)
+    set linked: 1
+    set host: link_host(json_as_text(json_item(hidden, i)))
+    if: not list_has(hosts, host)
+      call: json_push_text(hosts, host)
+      call: antiscam_score_host(result, host)
+    set i: i + 1
+  call: antiscam_score_phrases(result, text, antiscam_phrases)
+  call: antiscam_score_phrases(result, text, cfg("anti_scam.extra_keywords"))
+  if: everyone and (linked or find_invite(text) != "")
+    call: antiscam_add(result, 2, "@everyone/@here with a link")
+  return: result
+
+fn antiscam_add(result ptr, points int, reason string) -> int:
+  call: json_push_text(json_get(result, "reasons"), reason)
+  return: json_set_int(result, "score", json_number(result, "score") + points)
+
+fn antiscam_score_host(result ptr, host string) -> int:
+  if: antiscam_is_phishing(host)
+    return: antiscam_add(result, 3, "phishing domain: " + host)
+  if: cfg_flag("anti_scam.block_lookalikes") and antiscam_is_lookalike(host)
+    return: antiscam_add(result, 3, "lookalike domain: " + host)
+  return: 0
+
+fn antiscam_score_phrases(result ptr, text string, phrases ptr) -> int:
+  set plain: text_lower(text)
+  set skeleton: links_skeleton(text)
+  set i: 0
+  while: i < json_size(phrases)
+    set phrase: text_lower(text_trim(json_as_text(json_item(phrases, i)), ""))
+    if: phrase != "" and (contains(plain, phrase) or contains(skeleton, phrase))
+      call: antiscam_add(result, 1, "phrase: " + phrase)
+    set i: i + 1
+  return: 0
+
+# A new account or one without a picture. Only adds to an existing suspicion.
+fn antiscam_score_account(result ptr, author ptr) -> int:
+  set id: json_string(author, "id")
+  if: regex_test("^\\d+\\z", id) and id != "0"
+    set days: (time_now() - snowflake_time(id)) / 86400.0
+    if: days < antiscam_setting("new_account_days", 7)
+      call: antiscam_add(result, 1, "new account (" + json_as_int(json_float(days)) + "d old)")
+  if: json_string(author, "avatar") == ""
+    call: antiscam_add(result, 1, "no avatar")
+  return: 0
+
+# ---- images ----
+
+fn antiscam_is_image(file ptr) -> int:
+  return: starts_with(text_lower(json_string(file, "content_type")), "image/") or regex_test("\\.(?:png|jpg|jpeg|gif|webp|bmp)\\z", text_lower(json_string(file, "filename")))
+
+# Adds what the first three images say. Run before the message is deleted: the
+# recognition service fetches the picture itself.
+fn antiscam_score_images(result ptr, event ptr) -> int:
+  if: not cfg_flag("anti_scam.ocr.enabled") or cfg_text("anti_scam.ocr.api_key") == "" or json_flag(event, "edited")
+    return: 0
+  set files: json_get(event, "attachments")
+  set scanned: 0
+  set i: 0
+  while: i < json_size(files) and scanned < 3
+    if: antiscam_is_image(json_item(files, i))
+      set scanned: scanned + 1
+      set text: antiscam_read_image(json_string(json_item(files, i), "url"))
+      if: text != ""
+        call: antiscam_merge_image(result, antiscam_score(text, json_flag(event, "mention_everyone")))
+    set i: i + 1
+  return: 0
+
+fn antiscam_merge_image(result ptr, found ptr) -> int:
+  set reasons: json_get(found, "reasons")
+  set i: 0
+  while: i < json_size(reasons)
+    call: json_push_text(json_get(result, "reasons"), "image → " + json_as_text(json_item(reasons, i)))
+    set i: i + 1
+  return: json_set_int(result, "score", json_number(result, "score") + json_number(found, "score"))
+
+# The text in a picture, "" when the service finds none or fails.
+fn antiscam_read_image(url string) -> string:
+  set form: "apikey=" + url_encode(cfg_text("anti_scam.ocr.api_key")) + "&language=eng&scale=true&url=" + url_encode(url)
+  set reply: http_request("POST", "https://api.ocr.space/parse/image", "Content-Type: application/x-www-form-urlencoded", blob_text(form), json_parse("{\"timeout_ms\":25000}"))
+  set answer: json_parse(http_body(reply))
+  if: http_status(reply) != 200 or json_flag(answer, "IsErroredOnProcessing")
+    call: log_line("DEBUG", "ocr request failed status=" + http_status(reply) + " " + http_error(reply))
+    return: ""
+  set results: json_get(answer, "ParsedResults")
+  set text: ""
+  set i: 0
+  while: i < json_size(results)
+    set text: text + json_string(json_item(results, i), "ParsedText") + "\n"
+    set i: i + 1
+  return: text
+
+# ---- messages ----
+
+fn antiscam_scan(event ptr) -> int:
+  if: guard_exempt(event)
+    return: 0
+  set result: antiscam_score(json_string(event, "content"), json_flag(event, "mention_everyone"))
+  call: antiscam_score_images(result, event)
+  if: cfg_flag("anti_scam.protect_new_accounts") and json_number(result, "score") > 0
+    call: antiscam_score_account(result, json_get(event, "author"))
+  if: json_number(result, "score") < antiscam_setting("score_threshold", 2)
+    return: 0
+  set files: archive_attachments(event)
+  call: guard_delete(event)
+  call: guard_warn(event, first_text(cfg_text("anti_scam.message"), tr("antiscam_warning")))
+  set minutes: cfg_int("anti_scam.timeout_minutes")
+  if: minutes > 0
+    call: discord_timeout(guild_of(event), actor_id(event), time_now() + 60.0 * minutes)
+  return: antiscam_log(event, result, files, minutes)
+
+fn antiscam_log(event ptr, result ptr, files ptr, minutes int) -> int:
+  if: mod_log_channel(guild_of(event)) == ""
+    return: 0
+  set action: "Deleted"
+  if: minutes > 0
+    set action: "Deleted + " + minutes + "m timeout"
+  set embed: guard_log(event, "🚨 Anti-Scam: Message Removed", 14687012)
+  call: discord_embed_field(embed, "Score / Action", "" + json_number(result, "score") + " — " + action, 1)
+  call: discord_embed_field(embed, "Signals", embed_clip(text_join(json_get(result, "reasons"), "\n")), 0)
+  call: guard_log_content(embed, event, "*(no text — see attachment)*")
+  return: guard_log_send(embed, event, files)

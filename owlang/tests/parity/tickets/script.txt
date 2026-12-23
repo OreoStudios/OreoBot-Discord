@@ -1,0 +1,81 @@
+# Every /ticket command, opening, closing, /add and /remove, with their refusals.
+event GUILD_CREATE {"id":"300000000000000001","name":"Test Server","owner_id":"9","roles":[],"channels":[],"members":[],"presences":[],"voice_states":[]}
+
+# Nothing set up yet.
+slash ticket.config
+slash ticket.list
+slash ticket.panel
+slash close
+slash add {"user":{"user":"200000000000000007"}}
+slash remove {"user":{"user":"200000000000000007"}}
+button ticket_close_btn
+button ticket_close_confirm
+button ticket_close_cancel
+
+slash ticket.setup {"channel":{"channel":"400000000000000010"},"staff-roles":"500000000000000001"}
+slash ticket.setup {"channel":{"channel":"400000000000000010"},"staff-roles":"500000000000000001, 500000000000000002","log-channel":{"channel":"400000000000000011"}}
+slash ticket.addcategory {"id":"extra","name":"Extra","emoji":"⭐","description":"Runtime one"}
+slash ticket.addcategory {"id":"gone","name":"Gone","emoji":"<:x:1>","description":"Goes away"}
+slash ticket.removecategory {"id":"gone"}
+slash ticket.removecategory {"id":"support"}
+slash ticket.addsubcategory {"category-id":"extra","id":"a","name":"A","emoji":"🅰️","description":"first"}
+slash ticket.addsubcategory {"category-id":"extra","id":"b","name":"B","emoji":"<::77>","description":"second"}
+slash ticket.addsubcategory {"category-id":"support","id":"a","name":"A","emoji":"🅰️","description":"first"}
+slash ticket.addsubcategory {"category-id":"missing","id":"a","name":"A","emoji":"🅰️","description":"first"}
+slash ticket.removesubcategory {"category-id":"extra","id":"b"}
+slash ticket.removesubcategory {"category-id":"extra","id":"b"}
+slash ticket.removesubcategory {"category-id":"support","id":"bug"}
+slash ticket.config
+slash ticket.panel
+slash ticket.panel
+once POST /channels/400000000000000010/messages 403 {"message":"Missing Access","code":50001}
+slash ticket.panel
+
+# Opening: menu, submenu, unknown values, refused channel.
+select ticket_category_select ["missing"]
+select ticket_category_select []
+select ticket_subcategory_select []
+select ticket_category_select ["support"]
+select ticket_category_select ["extra"]
+once POST /guilds/300000000000000001/channels 403 {"message":"Missing Permissions","code":50013}
+select ticket_category_select ["sales"]
+select ticket_subcategory_select ["support:bug"]
+answer POST /guilds/300000000000000001/channels 200 {"id":"410000000000000001","name":"ticket-0002","type":0}
+select ticket_category_select ["plain"]
+select ticket_category_select ["sales"]
+member {"user":{"id":"200000000000000002","username":"plain","discriminator":"0","avatar":""},"roles":[],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+answer POST /guilds/300000000000000001/channels 200 {"id":"410000000000000002","name":"ticket-0003","type":0}
+select ticket_subcategory_select ["support:unknown"]
+answer POST /guilds/300000000000000001/channels 200 {"id":"410000000000000003","name":"ticket-0004","type":0}
+once POST /channels/410000000000000003/messages 403 {"message":"Missing Access","code":50001}
+select ticket_subcategory_select ["deleted"]
+# Discord refuses the acknowledgement: no ticket is made.
+once POST /interactions/500000000000000038/token38/callback 404 {"message":"Unknown interaction","code":10062}
+select ticket_subcategory_select ["support:bug"]
+slash ticket.config
+
+# Inside a ticket.
+channel 410000000000000002
+slash add {"user":{"user":"200000000000000007"}}
+once PUT /channels/410000000000000002/permissions/200000000000000007 403 {"message":"Missing Permissions","code":50013}
+slash add {"user":{"user":"200000000000000007"}}
+slash remove {"user":{"user":"200000000000000007"}}
+once DELETE /channels/410000000000000002/permissions/200000000000000007 404 {"message":"Unknown Overwrite","code":10009}
+slash remove {"user":{"user":"200000000000000007"}}
+button ticket_close_btn
+button ticket_close_cancel
+answer GET /channels/410000000000000002/messages 200 [{"id":"3","content":"bye \"you\" é\nline","timestamp":"2024-05-02T10:11:12.123000+00:00","author":{"id":"1","username":"ann"},"attachments":[{"id":"1","url":"https://cdn.discordapp.com/a.png","filename":"a.png"},{"id":"2","url":"https://cdn.discordapp.com/b.png","filename":"b.png"}]},{"id":"2","content":"","timestamp":"2024-05-01T01:02:03+00:00","author":{"id":"100","username":"OreoBot","bot":true},"attachments":[]}]
+button ticket_close_confirm
+wait 4000
+button ticket_close_confirm
+slash close
+
+# The messages cannot be read; then the log channel refuses.
+channel 410000000000000003
+slash close
+wait 4000
+channel 410000000000000001
+once POST /channels/400000000000000011/messages 403 {"message":"Missing Access","code":50001}
+slash close
+wait 4000
+slash ticket.list

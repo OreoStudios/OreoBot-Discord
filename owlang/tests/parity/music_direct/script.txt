@@ -1,0 +1,99 @@
+commands
+# The direct backend: yt-dlp (a stand-in), ffmpeg and the bot's own voice connection.
+music tone /tone 440 4
+music tone /second 660 3
+music tone /minute 550 60
+music tone /direct%20song.mp3 880 2
+answer GET /guilds/300000000000000001 200 {"id":"300000000000000001","name":"Test Server","member_count":3}
+answer GET /guilds/300000000000000001/roles 200 [{"id":"300000000000000001","name":"@everyone"},{"id":"500000000000000010","name":"DJ"}]
+event GUILD_CREATE {"id":"300000000000000001","name":"Test Server","owner_id":"9","member_count":3,"roles":[{"id":"300000000000000001","name":"@everyone","permissions":"0"},{"id":"500000000000000010","name":"DJ","permissions":"0"}],"channels":[{"id":"450000000000000001","type":2,"name":"Music"},{"id":"450000000000000002","type":2,"name":"Other"}],"members":[],"presences":[],"voice_states":[]}
+
+# Nothing plays and nobody is in a voice channel.
+slash play {"query":"yt: tone"}
+slash skip
+slash queue
+slash nowplaying
+slash pause
+slash resume
+slash volume {"level":150}
+slash volume {"level":-5}
+slash volume {"level":50}
+slash stop
+
+# Without the DJ role.
+member {"user":{"id":"200000000000000002","username":"plain","discriminator":"0","avatar":""},"roles":["500000000000000099"],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+slash skip
+slash stop
+slash volume {"level":10}
+member {"user":{"id":"200000000000000002","username":"listener","discriminator":"0","avatar":""},"roles":["500000000000000010"],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+event VOICE_STATE_UPDATE {"guild_id":"300000000000000001","channel_id":"450000000000000001","user_id":"200000000000000002","session_id":"u2"}
+
+# Everything that can go wrong while looking for a song.
+slash play {"query":"   "}
+slash play {"query":"yt:"}
+slash play {"query":"bc: some band"}
+slash play {"query":"plain words"}
+slash play {"query":"yt: broken"}
+slash play {"query":"yt: cut"}
+slash play {"query":"yt: empty"}
+slash play {"query":"yt: fails"}
+slash play {"query":"yt: quiet"}
+slash play {"query":"yt: short"}
+slash play {"query":"yt: long"}
+slash play {"query":"https://soundcloud.com/a/preview"}
+slash play {"query":"https://example.test/a$(id);`id`"}
+
+# Songs one after the other, up to the queue limit.
+expect ^POST /webhooks/
+slash play {"query":"YT: tone"}
+slash play {"query":"yt: second"}
+slash play {"query":"bc: https://artist.bandcamp.com/track/x"}
+slash play {"query":"yt: third"}
+slash queue
+slash nowplaying
+slash pause
+slash pause
+slash resume
+slash resume
+slash volume {"level":80}
+music audio
+slash queue
+
+# Skip to the end of the queue.
+expect ^POST /webhooks/
+slash play {"query":"yt: minute"}
+slash play {"query":"yt: minute"}
+wait 2000
+slash skip
+wait 2000
+slash nowplaying
+slash skip
+wait 2000
+slash skip
+music heard
+
+# A direct link, a song without a stream address and one whose address is dead.
+slash play {"query":"http://127.0.0.1:8099/direct%20song.mp3"}
+music audio
+slash play {"query":"yt: nourl"}
+music audio
+slash play {"query":"yt: gone"}
+wait 2000
+slash nowplaying
+
+# Another channel, then stop.
+event VOICE_STATE_UPDATE {"guild_id":"300000000000000001","channel_id":"450000000000000002","user_id":"200000000000000002","session_id":"u2"}
+expect ^POST /webhooks/
+slash play {"query":"yt: minute"}
+wait 2000
+expect ^POST /interactions
+slash stop
+music heard
+slash queue
+
+# Still playing when the bot is shut down.
+expect ^POST /webhooks/
+slash play {"query":"yt: minute"}
+wait 2000
+expect ^GATEWAY 4
+shutdown

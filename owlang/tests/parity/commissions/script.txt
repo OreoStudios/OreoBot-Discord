@@ -1,0 +1,157 @@
+# Every /commission command, orders, quotes and mirrored messages.
+scrub q\d{19}
+scrub [A-Z][a-z]{2} \d+, \d{4} \d\d:\d\d
+event GUILD_CREATE {"id":"300000000000000001","name":"Test Server","owner_id":"9","roles":[],"emojis":[],"channels":[],"members":[],"presences":[],"voice_states":[]}
+
+# Before any setup: config.json decides whether orders are open.
+slash commission.config
+slash commission.list
+slash commission.panel
+button commission_order
+button commission_close_btn
+button commission_close_confirm
+button commission_close_cancel
+button commission_ticket_lang:fr
+button commission_panel_lang:fr
+button commission_panel_lang:xx
+
+slash commission.setup {"channel":{"channel":"400000000000000010"},"paypal-email":""}
+slash commission.setup {"channel":{"channel":"400000000000000010"},"paypal-email":"","paypal-me":"paypal.me/oreo","category":{"channel":"420000000000000001"},"staff-roles":"500000000000000001, 500000000000000002"}
+slash commission.setcategory {"id":"12"}
+slash commission.setcategory {"id":" 420000000000000002 "}
+slash commission.setlogchannel {"id":"abc"}
+slash commission.addservice {"id":"logo","name":"Logo","emoji":"🎨","description":"Logos"}
+slash commission.addservice {"id":"logo","name":"Logo design","emoji":"🎨","description":"Better logos","starting-price":"from $5"}
+slash commission.addservice {"id":"long","name":"Très long service nommé éééééé","emoji":"<a:spin:88>","description":"x"}
+slash commission.addservice {"id":"gone","name":"Gone","emoji":"::","description":"x"}
+slash commission.removeservice {"id":"gone"}
+slash commission.removeservice {"id":"plugin"}
+slash commission.config
+
+# The panel; the emoji comes from Discord, later from the gateway.
+answer GET /guilds/300000000000000001 200 {"id":"300000000000000001","name":"Test Server","emojis":[{"id":"61","name":"other"},{"id":"62","name":"plug"}]}
+slash commission.panel
+event GUILD_EMOJIS_UPDATE {"guild_id":"300000000000000001","emojis":[{"id":"63","name":"PLUG","animated":true}]}
+slash commission.panel
+once POST /channels/400000000000000010/messages 403 {"message":"Missing Access","code":50001}
+slash commission.panel
+slash commission.toggle
+slash commission.panel
+button commission_order
+button commission_panel_lang:en
+slash commission.toggle
+
+# Ordering.
+member {"user":{"id":"200000000000000002","username":"client","discriminator":"0","avatar":""},"roles":[],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+button commission_order
+select commission_service_select []
+select commission_service_select ["nope"]
+select commission_service_select ["plugin"]
+select commission_service_select ["long"]
+once POST /guilds/300000000000000001/channels 403 {"message":"Missing Permissions","code":50013}
+modal commission_form:plugin {"details":"I want a plugin that does it","budget":"$50","timeline":"2 weeks","notes":""}
+# No log channel: only the private channel.
+answer POST /guilds/300000000000000001/channels 200 {"id":"410000000000000001","type":0}
+modal commission_form:deleted {"details":" I want a plugin that does it ","budget":" ","timeline":"2 weeks","notes":" soon "}
+slash commission.setlogchannel {"id":"400000000000000011"}
+# The details message is refused; so is the log message.
+answer POST /guilds/300000000000000001/channels 200 {"id":"410000000000000002","type":0}
+once POST /channels/410000000000000002/messages 403 {"message":"Missing Access","code":50001}
+once POST /channels/400000000000000011/messages 403 {"message":"Missing Access","code":50001}
+modal commission_form:logo {"details":"I want a logo","budget":"$5","timeline":"soon","notes":""}
+channel 410000000000000002
+message 200000000000000002 nobody hears this
+channel 410000000000000001
+button commission_close_confirm
+wait 4000
+channel 410000000000000002
+button commission_close_confirm
+wait 4000
+# The pin and the thread are refused.
+answer POST /guilds/300000000000000001/channels 200 {"id":"410000000000000003","type":0}
+answer POST /channels/410000000000000003/messages 200 {"id":"610000000000000003"}
+answer PUT /channels/410000000000000003/pins/610000000000000003 403 {"message":"Missing Permissions","code":50013}
+answer POST /channels/400000000000000011/messages 200 {"id":"620000000000000003"}
+answer POST /channels/400000000000000011/messages/620000000000000003/threads 403 {"message":"Missing Permissions","code":50013}
+modal commission_form:logo {"details":"I want a logo","budget":"$5","timeline":"soon","notes":"n"}
+# Everything works, with texts above Discord's limits.
+answer POST /guilds/300000000000000001/channels 200 {"id":"410000000000000004","type":0}
+answer POST /channels/400000000000000011/messages 200 {"id":"620000000000000004"}
+answer POST /channels/400000000000000011/messages/620000000000000004/threads 200 {"id":"630000000000000004"}
+modal commission_form:plugin {"details":"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé","budget":"$50","timeline":"2 weeks","notes":"a\nb"}
+
+channel 410000000000000004
+button commission_ticket_lang:fr
+button commission_ticket_lang:en
+
+# Messages between the client's channel and the thread.
+message 200000000000000002 hello <@&500000000000000001>
+message 200000000000000009 staff talking, not mirrored
+message 200000000000000002 éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé
+once POST /channels/630000000000000004/messages 403 {"message":"Missing Access","code":50001}
+message 200000000000000002 lost
+event MESSAGE_CREATE {"id":"700000000000000901","guild_id":"300000000000000001","channel_id":"410000000000000004","content":"","author":{"id":"200000000000000002","username":"client"},"attachments":[{"id":"1","url":"https://cdn.discordapp.com/a.png"},{"id":"2","url":"https://cdn.discordapp.com/b.png"}]}
+event MESSAGE_CREATE {"id":"700000000000000902","guild_id":"300000000000000001","channel_id":"410000000000000004","content":"bot","author":{"id":"200000000000000002","username":"client","bot":true},"attachments":[]}
+channel 630000000000000004
+message 200000000000000003 I can do it
+once POST /channels/410000000000000004/messages 403 {"message":"Missing Access","code":50001}
+message 200000000000000003 lost too
+event MESSAGE_CREATE {"id":"700000000000000903","guild_id":"300000000000000001","channel_id":"630000000000000004","content":"","author":{"id":"200000000000000003","username":"free"},"attachments":[{"id":"1","url":"https://cdn.discordapp.com/c.png"}]}
+channel 400000000000000001
+message 200000000000000002 elsewhere
+
+# Quotes.
+member {"user":{"id":"200000000000000003","username":"free","discriminator":"0","avatar":""},"roles":[],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+button commission_quote_btn:1
+button commission_quote_btn:410000000000000004
+modal commission_quote_modal:410000000000000004 {"amount":"abc","currency":"","timeline":"3 days","message":"all"}
+modal commission_quote_modal:410000000000000004 {"amount":"-1","currency":"","timeline":"3 days","message":"all"}
+modal commission_quote_modal:410000000000000004 {"amount":"0","currency":"","timeline":"3 days","message":"all"}
+modal commission_quote_modal:1 {"amount":"5","currency":"","timeline":"3 days","message":"all"}
+modal commission_quote_modal:410000000000000004 {"amount":" 12,5 ","currency":" usd ","timeline":" 3 days ","message":" all of it "}
+capture quote (q\d{19})
+once POST /channels/410000000000000004/messages 403 {"message":"Missing Access","code":50001}
+modal commission_quote_modal:410000000000000004 {"amount":"50","currency":"","timeline":"","message":""}
+button commission_quote_accept:410000000000000004:${quote}
+button commission_quote_decline:410000000000000004:${quote}
+modal commission_quote_decline_modal:410000000000000004:${quote} {"reason":"no"}
+button commission_quote_accept:410000000000000004
+button commission_quote_decline:410000000000000004:
+button commission_quote_accept:1:q1
+button commission_quote_decline:1:q1
+modal commission_quote_decline_modal:1:q1 {"reason":"no"}
+modal commission_quote_decline_modal:1 {"reason":"no"}
+member {"user":{"id":"200000000000000002","username":"client","discriminator":"0","avatar":""},"roles":[],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+button commission_quote_accept:410000000000000004:q1
+button commission_quote_decline:410000000000000004:${quote}
+modal commission_quote_decline_modal:410000000000000004:${quote} {"reason":" too expensive "}
+once PUT /channels/410000000000000004/permissions/200000000000000003 403 {"message":"Missing Permissions","code":50013}
+button commission_quote_accept:410000000000000004:${quote}
+answer POST /users/@me/channels 200 {"id":"440000000000000001"}
+button commission_quote_accept:410000000000000004:${quote}
+member {"user":{"id":"200000000000000003","username":"free","discriminator":"0","avatar":""},"roles":[],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+modal commission_quote_modal:410000000000000004 {"amount":"60.005","currency":"eur","timeline":"1 day","message":"faster"}
+capture second (q\d{19})
+member {"user":{"id":"200000000000000002","username":"client","discriminator":"0","avatar":""},"roles":[],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+answer POST /users/@me/channels 403 {"message":"Cannot send messages to this user","code":50007}
+button commission_quote_accept:410000000000000004:${second}
+
+# A commission without log message or thread: fewer messages on accept and decline.
+member {"user":{"id":"200000000000000003","username":"free","discriminator":"0","avatar":""},"roles":[],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+modal commission_quote_modal:410000000000000003 {"amount":"1e2","currency":"","timeline":"now","message":"ok"}
+capture third (q\d{19})
+member {"user":{"id":"200000000000000002","username":"client","discriminator":"0","avatar":""},"roles":[],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+modal commission_quote_decline_modal:410000000000000003:${third} {"reason":"later"}
+answer POST /users/@me/channels 200 {"id":"440000000000000001"}
+once POST /channels/440000000000000001/messages 403 {"message":"Cannot send messages to this user","code":50007}
+button commission_quote_accept:410000000000000003:${third}
+
+# Closing with a transcript; /add works in commissions too.
+channel 410000000000000003
+slash add {"user":{"user":"200000000000000007"}}
+button commission_close_btn
+answer GET /channels/410000000000000003/messages 200 [{"id":"2","content":"thanks","timestamp":"2024-05-02T10:11:12+00:00","author":{"id":"1","username":"client"},"attachments":[]}]
+button commission_close_confirm
+wait 4000
+slash commission.list
+slash commission.config

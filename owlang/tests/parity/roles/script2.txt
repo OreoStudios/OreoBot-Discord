@@ -1,0 +1,10 @@
+# After a restart.
+answer GET /guilds/300000000000000001/invites 200 []
+answer GET /guilds/300000000000000001/members/200000000000000002 200 {"user":{"id":"200000000000000002","username":"plain"},"roles":[]}
+event GUILD_CREATE {"id":"300000000000000001","name":"Test Server","owner_id":"9","member_count":12,"roles":[{"id":"300000000000000001","name":"@everyone","permissions":"0","position":0}],"channels":[],"members":[],"presences":[],"voice_states":[]}
+slash joinrole.status
+slash joinrole.check
+event GUILD_MEMBER_ADD {"guild_id":"300000000000000001","user":{"id":"200000000000000007","username":"joe","discriminator":"0","avatar":""},"roles":[],"joined_at":"2024-01-01T00:00:00Z"}
+slash rolemenu.list
+button rolemenu:menu2:500000000000000203
+slash rolemenu.create {"title":"After"}

@@ -1,0 +1,96 @@
+{
+  "guild_id": "300000000000000001",
+  "commissions_runtime": {
+    "enabled": true,
+    "commission_counter": 0,
+    "invoice_counter": 6,
+    "open_commissions": {},
+    "services": [],
+    "invoices": [
+      {
+        "number": 1,
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 10,
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "paypal_invoice_id": "INV2-FORGED"
+      },
+      {
+        "number": 2,
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 20,
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "stripe_session_id": "cs_open"
+      },
+      {
+        "number": 3,
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 30,
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "coinbase_charge_id": "ch_new"
+      },
+      {
+        "number": 4,
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 40,
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": false,
+        "stripe_session_id": "cs_paid"
+      },
+      {
+        "number": 5,
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 50,
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": true,
+        "announce_via": "Stripe"
+      },
+      {
+        "number": 6,
+        "channel_id": "400000000000000001",
+        "guild_id": "300000000000000001",
+        "client_id": "200000000000000007",
+        "created_by": "200000000000000001",
+        "amount": 60,
+        "currency": "USD",
+        "description": "Work",
+        "note": "",
+        "created_at": "2024-01-01T00:00:00Z",
+        "paid": true,
+        "announce_via": "Stripe"
+      }
+    ]
+  }
+}

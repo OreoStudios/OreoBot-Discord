@@ -1,0 +1,185 @@
+import "Gateway.ow"
+
+# PayPal invoices (API v2).
+
+# {token, until}: the current access token. busy while one task asks for it.
+global paypal_access ptr: native_null()
+global paypal_busy int: 0
+
+fn paypal_start() -> int:
+  set paypal_access: json_retain(json_object())
+  return: 0
+
+fn paypal_base() -> string:
+  if: cfg_flag("payment.paypal.use_sandbox")
+    return: "https://api-m.sandbox.paypal.com"
+  return: "https://api-m.paypal.com"
+
+# Returns {token} or {error}. Tasks that need a token together share one request.
+fn paypal_token() -> ptr:
+  while: paypal_busy
+    call: task_sleep(20.0)
+  if: json_string(paypal_access, "token") != "" and time_now() < json_decimal(paypal_access, "until")
+    return: paypal_access
+  set paypal_busy: 1
+  set got: paypal_ask_token()
+  set paypal_busy: 0
+  return: got
+
+fn paypal_ask_token() -> ptr:
+  set url: paypal_base() + "/v1/oauth2/token"
+  set secret: blob_base64(blob_text(cfg_text("payment.paypal.client_id") + ":" + cfg_text("payment.paypal.client_secret")), 0)
+  set reply: gateway_call("POST", url, "Authorization: Basic " + secret + "\nContent-Type: application/x-www-form-urlencoded", blob_text("grant_type=client_credentials"))
+  if: http_status(reply) == 0
+    return: gateway_failed("paypal oauth request: " + gateway_unreachable("POST", url, reply))
+  if: text_trim(http_body(reply), "") == ""
+    return: gateway_failed("EOF")
+  set problem: gateway_json_problem(http_body(reply))
+  if: problem != ""
+    return: gateway_failed(problem)
+  set answer: json_parse(http_body(reply))
+  if: json_string(answer, "error") != ""
+    return: gateway_failed("paypal auth: " + json_string(answer, "error") + " — " + json_string(answer, "error_description"))
+  call: json_set_text(paypal_access, "token", json_string(answer, "access_token"))
+  call: json_set_float(paypal_access, "until", time_now() + 1.0 * (json_number(answer, "expires_in") - 60))
+  return: paypal_access
+
+# Returns {status, body} or {error}. payload may be native_null().
+fn paypal_call(method string, path string, payload ptr) -> ptr:
+  set access: paypal_token()
+  if: gateway_problem(access) != ""
+    return: access
+  set body: native_null()
+  if: payload != native_null()
+    set body: blob_text(json_write(payload, 0))
+  set url: paypal_base() + path
+  set reply: gateway_call(method, url, "Authorization: Bearer " + json_string(access, "token") + "\nContent-Type: application/json", body)
+  if: http_status(reply) == 0
+    return: gateway_failed(gateway_unreachable(method, url, reply))
+  set out: json_object()
+  call: json_set_int(out, "status", http_status(reply))
+  call: json_set_text(out, "body", http_body(reply))
+  return: out
+
+fn paypal_item(items ptr, name string, currency string, amount float) -> int:
+  set price: json_object()
+  call: json_set_text(price, "currency_code", currency)
+  call: json_set_text(price, "value", text_fixed(amount, 2))
+  set item: json_object()
+  call: json_set_text(item, "name", name)
+  call: json_set_text(item, "quantity", "1")
+  call: json_set(item, "unit_amount", price)
+  call: json_set_text(item, "unit_of_measure", "QUANTITY")
+  return: json_push(items, item)
+
+fn paypal_note(total float, currency string) -> string:
+  set share: cfg_float("payment.paypal.minimum_due_percentage")
+  if: not cfg_flag("payment.paypal.enable_partial_payments") or share <= 0.0 or share >= 100.0
+    return: "Thank you for your commission!"
+  return: "Thank you! Partial payment accepted — minimum due: " + text_fixed(total * share / 100.0, 2) + " " + currency + " (" + text_fixed(share, 0) + "% of total)."
+
+fn paypal_payload(invoice ptr) -> ptr:
+  set currency: gateway_currency(invoice, "paypal")
+  set amount: json_decimal(invoice, "amount")
+  set fee: 0.0
+  if: cfg_float("payment.paypal.handling_fee") > 0.0
+    set fee: amount * cfg_float("payment.paypal.handling_fee")
+  set items: json_array()
+  call: paypal_item(items, json_string(invoice, "description"), currency, amount)
+  if: fee > 0.0
+    call: paypal_item(items, "Handling Fee", currency, fee)
+  set term: json_object()
+  call: json_set_text(term, "term_type", "DUE_ON_RECEIPT")
+  set detail: json_object()
+  call: json_set_text(detail, "invoice_number", invoice_tag(json_number(invoice, "number")))
+  call: json_set_text(detail, "currency_code", currency)
+  call: json_set_text(detail, "note", paypal_note(amount + fee, currency))
+  call: json_set(detail, "payment_term", term)
+  set name: json_object()
+  call: json_set_text(name, "full_name", cfg_text("payment.paypal.merchant_name"))
+  set invoicer: json_object()
+  call: json_set(invoicer, "name", name)
+  call: json_set_text(invoicer, "email_address", cfg_text("payment.paypal.merchant_email"))
+  set out: json_object()
+  call: json_set(out, "detail", detail)
+  call: json_set(out, "invoicer", invoicer)
+  call: json_set(out, "items", items)
+  return: out
+
+# Creates and sends an invoice. Returns {id, url} or {error}. PayPal mails
+# nobody: the link is delivered through Discord.
+fn paypal_create(invoice ptr) -> ptr:
+  set made: paypal_call("POST", "/v2/invoicing/invoices", paypal_payload(invoice))
+  if: gateway_problem(made) != ""
+    return: gateway_failed("paypal create invoice: " + gateway_problem(made))
+  set status: json_number(made, "status")
+  if: status != 200 and status != 201 and status != 202
+    return: gateway_failed("paypal create invoice (HTTP " + status + "): " + json_string(made, "body"))
+  set problem: gateway_json_problem(json_string(made, "body"))
+  if: problem != ""
+    return: gateway_failed(problem)
+  set id: paypal_invoice_id(json_parse(json_string(made, "body")))
+  if: id == ""
+    return: gateway_failed("paypal create invoice: could not determine invoice id from response: " + json_string(made, "body"))
+  set sent: paypal_call("POST", "/v2/invoicing/invoices/" + gateway_part(id) + "/send", paypal_quietly())
+  if: gateway_problem(sent) != ""
+    return: gateway_failed("paypal send invoice: " + gateway_problem(sent))
+  set status: json_number(sent, "status")
+  if: status != 200 and status != 202
+    return: gateway_failed("paypal send invoice (HTTP " + status + "): " + json_string(sent, "body"))
+  set out: json_object()
+  call: json_set_text(out, "id", id)
+  call: json_set_text(out, "url", paypal_payer_url(id, json_string(sent, "body")))
+  return: out
+
+fn paypal_quietly() -> ptr:
+  set out: json_object()
+  call: json_set_bool(out, "send_to_invoicer", 0)
+  call: json_set_bool(out, "send_to_recipient", 0)
+  return: out
+
+# PayPal usually answers with only a link to the new invoice: {"rel","href"}.
+fn paypal_invoice_id(made ptr) -> string:
+  if: json_string(made, "id") != ""
+    return: json_string(made, "id")
+  set href: first_text(json_string(made, "href"), json_string(list_by(json_get(made, "links"), "rel", "self"), "href"))
+  return: regex_replace("^.*/", regex_replace("/+$", text_trim(href, ""), ""), "")
+
+# The payer's link: from the send answer, else from the invoice, else the
+# public address every invoice has.
+fn paypal_payer_url(id string, sent string) -> string:
+  set url: paypal_payer_view(sent)
+  if: url == ""
+    set url: paypal_payer_view(json_string(paypal_call("GET", "/v2/invoicing/invoices/" + gateway_part(id), native_null()), "body"))
+  if: url != ""
+    return: url
+  if: cfg_flag("payment.paypal.use_sandbox")
+    return: "https://www.sandbox.paypal.com/invoice/p/#" + id
+  return: "https://www.paypal.com/invoice/p/#" + id
+
+fn paypal_payer_view(body string) -> string:
+  set doc: json_parse(body)
+  if: json_string(doc, "rel") == "payer-view" and json_string(doc, "href") != ""
+    return: json_string(doc, "href")
+  return: json_string(list_by(json_get(doc, "links"), "rel", "payer-view"), "href")
+
+# Returns "" or the reason.
+fn paypal_cancel(id string) -> string:
+  set body: paypal_quietly()
+  call: json_set_text(body, "subject", "Invoice cancelled")
+  call: json_set_text(body, "note", "This invoice has been cancelled by the merchant.")
+  set done: paypal_call("POST", "/v2/invoicing/invoices/" + gateway_part(id) + "/cancel", body)
+  if: gateway_problem(done) != ""
+    return: gateway_problem(done)
+  if: json_number(done, "status") != 204 and json_number(done, "status") != 200
+    return: "paypal cancel invoice (HTTP " + json_number(done, "status") + "): " + json_string(done, "body")
+  return: ""
+
+# Returns {status} ("SENT", "PARTIALLY_PAID", "PAID", ...) or {error}.
+fn paypal_status(id string) -> ptr:
+  set got: paypal_call("GET", "/v2/invoicing/invoices/" + gateway_part(id), native_null())
+  if: gateway_problem(got) != ""
+    return: got
+  set out: json_object()
+  call: json_set_text(out, "status", json_string(json_parse(json_string(got, "body")), "status"))
+  return: out

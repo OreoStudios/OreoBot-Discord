@@ -1,0 +1,27 @@
+# Account links in MongoDB, where the game server's plugin confirms them too.
+before rcon up secret
+before relay up 27018 27017
+scrub \d{4}-\d{2}-\d{2} \d{2}:\d{2}
+scrub link [A-Z2-9]{6}
+scrub "code":"[A-Z2-9]{6}"
+mongo indexes discord_link_pending
+mongo indexes discord_links
+slash mc.linked
+slash mc.unlink
+slash mc.link
+slash mc.link
+mongo show discord_link_pending
+capture code discord link ([A-Z2-9]{6})
+mongo insert discord_link_confirmed {"code":"${code}","discord_id":"200000000000000001","uuid":"uuid-1","username":"Steve"}
+mongo insert discord_link_confirmed {"code":"ZZZZZZ","discord_id":"200000000000000004","uuid":"uuid-4","username":"Four"}
+mongo insert discord_link_confirmed {"code":"YYYYYY","discord_id":5,"uuid":"uuid-5","username":"Five"}
+wait 16000
+mongo show discord_link_confirmed
+mongo show discord_links
+slash mc.linked
+slash mc.link
+slash mc.profile
+# Linked again under another name: the link is replaced.
+mongo insert discord_link_confirmed {"code":"XXXXXX","discord_id":"200000000000000001","uuid":"uuid-1b","username":"Steve2"}
+wait 16000
+mongo show discord_links

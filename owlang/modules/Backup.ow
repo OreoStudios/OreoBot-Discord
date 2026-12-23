@@ -1,0 +1,296 @@
+import "Common.ow"
+
+# Copies of everything the bot stores, made with -backup <dir> and put back
+# with -restore <dir>. A backup is a directory:
+#   backup.json      when it was made, and size and SHA-256 of every file
+#   data/...         the files of data/
+#   database.sqlite  the SQLite database, when config.json puts it outside data/
+# Nothing is ever removed or replaced before a copy of it exists.
+
+# The directory of the last finished backup.
+global backup_made string: ""
+
+# Runs one of the two options; returns the exit code.
+fn backup_command(backup_dir string, restore_dir string) -> int:
+  if: restore_dir != ""
+    set problem: backup_restore(restore_dir)
+  else:
+    set problem: backup_create(backup_dir, 0)
+  if: problem != ""
+    call: log_line("ERROR", problem)
+    return: 1
+  return: 0
+
+# ---- files ----
+
+# Paths of all files below a directory. Unfinished files of a killed bot
+# ("x.json.tmp.Ab12Cd") are not data and left out.
+fn backup_list(dir string) -> ptr:
+  set out: json_array()
+  set names: file_list(dir)
+  set i: 0
+  while: i < json_size(names)
+    set name: json_as_text(json_item(names, i))
+    if: ends_with(name, "/")
+      set out: list_join(out, backup_list(dir + "/" + text_trim(name, "/")))
+    else:
+      if: not regex_test("\\.tmp\\.[A-Za-z0-9]{6}$", name)
+        call: json_push_text(out, dir + "/" + name)
+    set i: i + 1
+  return: out
+
+fn backup_is_database(content ptr) -> int:
+  return: blob_as_text(blob_slice(content, 0, 15)) == "SQLite format 3"
+
+# "" unless the path is a file that SQLite keeps next to a listed database.
+fn backup_owner(path string, listed ptr) -> string:
+  set owner: match_group("^(.+)-(wal|shm|journal)$", path, 1)
+  if: owner != "" and list_has(listed, owner)
+    return: owner
+  return: ""
+
+# The configured database when it is not in data/, else "".
+fn backup_outside() -> string:
+  set path: cfg_text("database.sqlite.path")
+  if: cfg_text("database.driver") != "sqlite" or regex_test("^(\\./+)*data/", path)
+    return: ""
+  return: path
+
+# ---- backup ----
+
+# A consistent copy of a database, also while a bot is writing to it.
+# Returns "" or an error text.
+fn backup_copy_database(from string, to string) -> string:
+  set db: db_open(from)
+  if: db == native_null()
+    return: "cannot open " + from
+  # SQLite fills an empty file and keeps its permissions.
+  set ok: file_write_blob(to, blob_new(), 384) == 0
+  if: ok
+    set target: json_array()
+    call: json_push_text(target, to)
+    set ok: db_query(db, "VACUUM INTO ?", target) != native_null()
+  set problem: ""
+  if: not ok
+    set problem: "cannot copy the database " + from + ": " + db_error(db)
+  call: db_close(db)
+  if: problem != ""
+    return: problem
+  set copy: db_open(to)
+  set rows: db_query(copy, "PRAGMA integrity_check", native_null())
+  if: json_string(json_item(rows, 0), "integrity_check") != "ok"
+    set problem: "the database " + from + " is damaged"
+  call: db_close(copy)
+  return: problem
+
+# Writes one file of a backup and adds it to the manifest. A missing content
+# is skipped. Returns "" or an error text.
+fn backup_store(content ptr, to string, name string, files ptr) -> string:
+  if: content == native_null()
+    return: ""
+  if: file_write_blob(to, content, 384) != 0
+    return: "cannot write " + to
+  set entry: json_object()
+  call: json_set_text(entry, "path", name)
+  call: json_set_int(entry, "size", blob_size(content))
+  call: json_set_text(entry, "sha256", blob_hex(crypto_digest("sha256", content)))
+  call: json_push(files, entry)
+  return: ""
+
+# Copies one file. With raw, a database that cannot be copied properly is copied
+# byte by byte, together with the changes SQLite keeps next to it.
+# Returns "" or an error text.
+fn backup_copy(from string, to string, name string, files ptr, raw int) -> string:
+  set content: file_blob(from, 0)
+  if: content == native_null()
+    if: not file_exists(from)
+      return: ""
+    return: "cannot read " + from
+  if: not backup_is_database(content)
+    return: backup_store(content, to, name, files)
+  # Read before SQLite opens the database, which may remove them.
+  set log: file_blob(from + "-wal", 0)
+  set journal: file_blob(from + "-journal", 0)
+  set problem: backup_copy_database(from, to)
+  if: problem == ""
+    set copy: file_blob(to, 0)
+    if: copy == native_null()
+      return: "cannot read " + to
+    # Written once more, because SQLite does not wait until it is on the disk.
+    return: backup_store(copy, to, name, files)
+  if: not raw
+    return: problem
+  call: log_line("WARN", problem + "; keeping it as it is")
+  set problem: backup_store(content, to, name, files)
+  if: problem == ""
+    set problem: backup_store(log, to + "-wal", name + "-wal", files)
+  if: problem == ""
+    set problem: backup_store(journal, to + "-journal", name + "-journal", files)
+  return: problem
+
+# A directory name that is still free.
+fn backup_name(parent string) -> string:
+  set base: parent + "/oreobot-" + time_format(time_now(), "%Y%m%d-%H%M%S", "")
+  set name: base
+  set i: 2
+  while: file_exists(name) or file_exists(name + ".partial")
+    set name: base + "-" + i
+    set i: i + 1
+  return: name
+
+# The files of data/, or native_null() when parent lies inside data/.
+fn backup_sources(parent string) -> ptr:
+  set probe: ".oreobot-probe-" + blob_hex(blob_random(8))
+  call: file_write(parent + "/" + probe, "")
+  set sources: backup_list("data")
+  call: file_remove(parent + "/" + probe)
+  set i: 0
+  while: i < json_size(sources)
+    if: ends_with(json_as_text(json_item(sources, i)), "/" + probe)
+      return: native_null()
+    set i: i + 1
+  return: sources
+
+fn backup_discard(dir string) -> int:
+  set left: backup_list(dir)
+  set i: 0
+  while: i < json_size(left)
+    call: file_remove(json_as_text(json_item(left, i)))
+    set i: i + 1
+  return: 0
+
+# Copies everything into a new directory below parent, named after the time.
+# It carries ".partial" in its name until it is complete.
+# Returns "" or an error text.
+fn backup_create(parent string, raw int) -> string:
+  # Checked before the directory is made, so a refusal leaves nothing behind.
+  if: regex_test("^(\\./+)*data(/|$)", parent)
+    return: "the backup directory must not be inside data/"
+  if: file_mkdirs(parent) != 0
+    return: "cannot create " + parent
+  set sources: backup_sources(parent)
+  if: sources == native_null()
+    return: "the backup directory must not be inside data/"
+  set outside: backup_outside()
+  if: json_size(sources) == 0 and not file_exists(outside)
+    return: "there is nothing to back up"
+  set name: backup_name(parent)
+  set dir: name + ".partial"
+  set files: json_array()
+  set problem: ""
+  set i: 0
+  while: i < json_size(sources) and problem == ""
+    set path: json_as_text(json_item(sources, i))
+    set mark: pool_mark()
+    # A copied database already contains what is in the files next to it.
+    if: backup_owner(path, sources) == ""
+      set problem: backup_copy(path, dir + "/" + path, path, files, raw)
+    call: pool_release(mark)
+    set i: i + 1
+  if: problem == "" and file_exists(outside)
+    set problem: backup_copy(outside, dir + "/database.sqlite", "database.sqlite", files, raw)
+  if: problem == ""
+    set manifest: json_object()
+    call: json_set_int(manifest, "format", 1)
+    call: json_set_text(manifest, "created_at", time_rfc3339(time_now(), "UTC"))
+    call: json_set(manifest, "files", files)
+    if: file_write_blob(dir + "/backup.json", blob_text(json_write(manifest, 1)), 384) != 0 or file_rename(dir, name) != 0
+      set problem: "cannot write " + dir
+  if: problem != ""
+    call: backup_discard(dir)
+    return: "backup failed: " + problem
+  set backup_made: name
+  call: log_line("INFO", "backup written to " + name + " files=" + json_size(files))
+  return: ""
+
+# ---- restore ----
+
+# Where a file of a backup belongs, "" when the manifest must not name it.
+fn backup_target(name string) -> string:
+  set beside: match_group("^database\\.sqlite(|-wal|-journal)$", name, 0)
+  if: beside != ""
+    return: first_text(backup_outside(), "data/bot.db") + text_sub(name, text_size("database.sqlite"), -1)
+  if: starts_with(name, "data/") and not regex_test("(^|/)(\\.\\.?)?(/|$)", name)
+    return: name
+  return: ""
+
+# Reads the whole backup before anything is changed. Returns "" or an error text.
+fn backup_check(dir string, files ptr) -> string:
+  set i: 0
+  while: i < json_size(files)
+    set entry: json_item(files, i)
+    set name: json_string(entry, "path")
+    if: backup_target(name) == ""
+      return: dir + " names a file outside data/: " + name
+    set mark: pool_mark()
+    set content: file_blob(dir + "/" + name, 0)
+    if: content == native_null()
+      return: dir + "/" + name + " is missing"
+    if: blob_hex(crypto_digest("sha256", content)) != json_string(entry, "sha256")
+      return: dir + "/" + name + " was changed or is damaged"
+    call: pool_release(mark)
+    set i: i + 1
+  return: ""
+
+# Puts one file back. An old write-ahead log must not be applied to the
+# restored database.
+fn backup_put(from string, to string) -> int:
+  set content: file_blob(from, 0)
+  if: content == native_null()
+    return: 0
+  if: backup_is_database(content)
+    call: file_remove(to + "-wal")
+    call: file_remove(to + "-shm")
+    call: file_remove(to + "-journal")
+  return: file_write_blob(to, content, 420) == 0
+
+# Where the files of a manifest belong.
+fn backup_names(files ptr) -> ptr:
+  set out: json_array()
+  set i: 0
+  while: i < json_size(files)
+    call: json_push_text(out, backup_target(json_string(json_item(files, i), "path")))
+    set i: i + 1
+  return: out
+
+# Removes what is in data/ now but not in the restored backup. Only files that
+# are safe in the copy made just before are touched.
+fn backup_remove_extra(wanted ptr, saved ptr) -> int:
+  set present: backup_list("data")
+  set i: 0
+  while: i < json_size(present)
+    set path: json_as_text(json_item(present, i))
+    if: not list_has(wanted, path) and (list_has(saved, path) or backup_owner(path, saved) != "")
+      call: file_remove(path)
+    set i: i + 1
+  return: 0
+
+# Returns "" or an error text.
+fn backup_restore(typed string) -> string:
+  set dir: first_text(match_group("^(.*[^/])/*$", typed, 1), typed)
+  set manifest: json_parse(file_text(dir + "/backup.json", 0))
+  set files: json_get(manifest, "files")
+  if: json_number(manifest, "format") != 1 or json_kind(files) != "array" or json_size(files) == 0
+    return: dir + " is not a backup made with -backup"
+  set problem: backup_check(dir, files)
+  if: problem != ""
+    return: "nothing was restored: " + problem
+  set saved: json_array()
+  set note: ""
+  if: json_size(backup_list("data")) > 0 or file_exists(backup_outside())
+    set problem: backup_create(first_text(match_group("^(.*)/[^/]+$", dir, 1), "."), 1)
+    if: problem != ""
+      return: "nothing was restored: " + problem
+    set saved: backup_names(json_get(json_parse(file_text(backup_made + "/backup.json", 0)), "files"))
+    set note: "; the data from before is in " + backup_made
+  set i: 0
+  while: i < json_size(files)
+    set name: json_string(json_item(files, i), "path")
+    set mark: pool_mark()
+    if: not backup_put(dir + "/" + name, backup_target(name))
+      return: "could not write " + backup_target(name) + note
+    call: pool_release(mark)
+    set i: i + 1
+  call: backup_remove_extra(backup_names(files), saved)
+  call: log_line("INFO", "restored " + dir + " files=" + json_size(files) + note)
+  return: ""

@@ -1,0 +1,44 @@
+# Polling PayPal, Stripe and Coinbase receive addresses.
+answer GET /users/200000000000000007 200 {"id":"200000000000000007","username":"client","discriminator":"0","avatar":""}
+answer GET /users/200000000000000008 200 {"id":"200000000000000008","username":"other","discriminator":"0","avatar":""}
+answer POST api-m.paypal.com/v1/oauth2/token 200 {"access_token":"A1","expires_in":3600}
+answer POST api-m.paypal.com/v2/invoicing/invoices 201 {"rel":"self","href":"https://api-m.paypal.com/v2/invoicing/invoices/INV2-AAAA/","method":"GET"}
+answer POST api-m.paypal.com/v2/invoicing/invoices/INV2-AAAA/send 200 {"links":[{"rel":"self","href":"x"},{"rel":"payer-view","href":"https://www.paypal.com/invoice/p/#AAAA"}]}
+answer POST api.stripe.com/v1/checkout/sessions 200 {"id":"cs_test_1","url":"https://checkout.stripe.com/c/pay/cs_test_1"}
+answer GET api-m.paypal.com/v2/invoicing/invoices/P-PAID 200 {"status":"PAID"}
+answer GET api-m.paypal.com/v2/invoicing/invoices/P-MARKED 200 {"status":"MARKED_AS_PAID"}
+answer GET api-m.paypal.com/v2/invoicing/invoices/P-PART 200 {"status":"PARTIALLY_PAID"}
+answer GET api-m.paypal.com/v2/invoicing/invoices/P-500 500 oops
+answer GET api.stripe.com/v1/checkout/sessions/S-PAID 200 {"payment_status":"paid"}
+answer GET api.stripe.com/v1/checkout/sessions/S-OPEN 200 {"payment_status":"unpaid"}
+answer GET api.coinbase.com/v2/accounts/acc/addresses/exact/transactions 200 {"data":[{"status":"completed","amount":{"amount":"0.01"}}]}
+answer GET api.coinbase.com/v2/accounts/acc/addresses/under/transactions 200 {"data":[{"status":"completed","amount":{"amount":"0.9949"}}]}
+answer GET api.coinbase.com/v2/accounts/acc/addresses/tolerated/transactions 200 {"data":[{"status":"confirmed","amount":{"amount":"0.995"}}]}
+answer GET api.coinbase.com/v2/accounts/acc/addresses/over/transactions 200 {"data":[{"status":"completed","amount":{"amount":"2.5"}}]}
+answer GET api.coinbase.com/v2/accounts/acc/addresses/pending/transactions 200 {"data":[{"status":"pending","amount":{"amount":"1.00"}},{"status":"completed","amount":{"amount":"-5"}},{"status":"completed","amount":{"amount":"x"}}]}
+answer GET api.coinbase.com/v2/accounts/acc/addresses/broken/transactions 500 {"data":[]}
+answer GET api.coinbase.com/v2/accounts/acc/addresses/parts/transactions 200 {"data":[{"status":"completed","amount":{"amount":"10"}},{"status":"completed","amount":{"amount":"20.0"}}]}
+answer GET api.coinbase.com/v2/prices/BTC-USD/spot 200 {"data":{"amount":"64123.455"}}
+answer GET api.coinbase.com/v2/prices/USDC-USD/spot 200 {"data":{"amount":"1.00"}}
+answer GET api.coinbase.com/v2/prices/ETH-USD/spot 200 {"data":{"amount":"0"}}
+answer GET api.coinbase.com/v2/prices/SOL-USD/spot 200 {"data":{"amount":"151.2"}}
+answer GET api.coinbase.com/v2/prices/DOGE-USD/spot 200 {"data":{"amount":"0.1234"}}
+answer GET api.coinbase.com/v2/accounts 200 {"data":[{"id":"acc-btc","currency":{"code":"BTC"}},{"id":"acc-usdc","currency":{"code":"usdc"}}],"pagination":{"next_uri":"/v2/accounts/page2?limit=100&starting_after=x"}}
+answer GET api.coinbase.com/v2/accounts/page2 200 {"data":[{"id":"acc-sol","currency":{"code":"SOL"}}],"pagination":{"next_uri":""}}
+answer POST api.coinbase.com/v2/accounts/acc-btc/addresses 201 {"data":{"id":"a-btc","address":"bc1qtest"}}
+answer POST api.coinbase.com/v2/accounts/acc-usdc/addresses 200 {"data":{"id":"a-usdc","address":"0xabc"}}
+answer POST api.coinbase.com/v2/accounts/acc-sol/addresses 200 {"data":{"id":"a-sol","address":""}}
+scrub [A-Z][a-z]{2} \d+, \d{4}
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":19.99,"description":"crypto"}
+button invoice_crypto:16
+button invoice_lang:16:fr
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":5.0,"description":"cached accounts","currency":"xxx"}
+once POST api.coinbase.com/v2/accounts/acc-btc/addresses 403 {"errors":[]}
+answer GET api.coinbase.com/v2/prices/USDC-USD/spot 200 oops
+slash invoice.create {"client":{"user":"200000000000000007"},"amount":100.0,"description":"more failures"}
+# The first round comes a minute after the start, the second settles nothing twice.
+wait 62000
+slash invoice.list
+answer GET api.stripe.com/v1/checkout/sessions/S-OPEN 200 {"payment_status":"paid"}
+wait 60000
+slash invoice.list

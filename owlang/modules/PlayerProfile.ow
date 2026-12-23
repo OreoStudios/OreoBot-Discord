@@ -1,0 +1,281 @@
+import "GameLink.ow"
+import "McLinks.ow"
+import "Rcon.ow"
+
+# What OEssentials knows about players: /mc profile with one page per part of the
+# plugin, and /mc players. The plugin decides which pages there are and what is on
+# them, so a new part of it needs no change here. Asked over the WebSocket or the
+# RabbitMQ server of the chat bridge; when nobody answers there, over RCON.
+
+# Pages that are watched live: message id to a number of the task that updates it.
+global profile_lives ptr: native_null()
+# What such a message shows now.
+global profile_shown ptr: native_null()
+global profile_live_last int: 0
+
+fn profile_wanted() -> int:
+  return: cfg_flag("minecraft.oessentials")
+
+# The answer to "oe-discord <question>", native_null() from a server without it.
+fn profile_rcon(question string) -> ptr:
+  set tries: 0
+  while: rcon_ready and tries < 40
+    set answer: text_trim(rcon_command("oe-discord " + question), "")
+    if: rcon_error != ""
+      call: log_line("ERROR", "mc rcon query failed cmd=oe-discord " + question + ": " + rcon_error)
+      return: native_null()
+    if: starts_with(answer, "OK: {")
+      return: json_parse(text_sub(answer, 4, -1))
+    if: answer != "WAIT"
+      return: native_null()
+    # The server is still reading its databases.
+    call: task_sleep(300.0)
+    set tries: tries + 1
+  return: native_null()
+
+# self: the player asks, so private texts such as mail are included.
+# section: only the present state of that page, "" for all pages.
+fn profile_fetch(uuid string, self int, section string) -> ptr:
+  set question: "profile " + uuid + " staff"
+  if: self
+    set question: "profile " + uuid + " self"
+  if: section != ""
+    set question: question + " " + section
+  set answers: gamelink_ask(question, 12000.0)
+  set found: native_null()
+  set i: 0
+  while: i < json_size(answers)
+    set answer: json_item(answers, i)
+    # The server where the player is knows the most.
+    if: json_kind(json_get(answer, "sections")) == "array"
+      if: found == native_null() or json_flag(answer, "online")
+        set found: answer
+    set i: i + 1
+  if: found != native_null()
+    return: found
+  set found: profile_rcon(question)
+  if: json_kind(json_get(found, "sections")) != "array"
+    return: native_null()
+  return: found
+
+# ---- /mc profile ----
+
+fn profile_message(profile ptr, link ptr, wanted string, live int) -> ptr:
+  set sections: json_get(profile, "sections")
+  set page: list_by(sections, "id", wanted)
+  if: page == native_null()
+    set page: json_item(sections, 0)
+  set uuid: json_string(link, "uuid")
+  set heading: ""
+  if: page != native_null()
+    set heading: "**" + text_trim(json_string(page, "emoji") + " " + json_string(page, "title"), "") + "**"
+  if: live
+    set heading: heading + " · 🔴 " + tr("mc_profile_live")
+  set embed: discord_embed(tr1("mc_profile_embed_title", "username", json_string(link, "username")), heading, 5635925)
+  call: discord_embed_picture(embed, "thumbnail", "https://mc-heads.net/avatar/" + uuid + "/64")
+  call: profile_fields(embed, json_get(page, "fields"))
+  call: discord_embed_footer(embed, "UUID: " + uuid + " • " + tr("mc_profile_field_linked_since") + " " + json_string(link, "linked_at"))
+  set message: json_object()
+  call: discord_add_embed(message, embed)
+  call: json_set(message, "components", json_array())
+  if: json_size(sections) > 1
+    set target: json_string(link, "discord_id") + ":" + json_string(page, "id")
+    call: profile_menu(message, sections, json_string(link, "discord_id"), json_string(page, "id"))
+    if: live
+      call: discord_button(discord_row(message), 2, tr("mc_profile_live_stop"), "mc_still:" + target, "⏹️")
+    else:
+      call: discord_button(discord_row(message), 2, tr("mc_profile_live"), "mc_live:" + target, "🔴")
+  return: message
+
+# Discord takes 25 fields and 6000 characters in one embed.
+fn profile_fields(embed ptr, fields ptr) -> int:
+  set room: 5000
+  set i: 0
+  while: i < json_size(fields)
+    set field: json_item(fields, i)
+    set value: embed_clip(json_string(field, "value"))
+    set room: room - text_runes(value) - text_runes(json_string(field, "name"))
+    if: i >= 24 or room < 0
+      return: discord_embed_field(embed, "…", "+" + (json_size(fields) - i), 0)
+    if: value != "" and json_string(field, "name") != ""
+      call: discord_embed_field(embed, text_sub_runes(json_string(field, "name"), 0, 256), value, json_flag(field, "inline"))
+    set i: i + 1
+  return: 0
+
+fn profile_menu(message ptr, sections ptr, user string, shown string) -> int:
+  set menu: discord_select(discord_row(message), 3, "mc_profile:" + user, tr("mc_profile_menu"))
+  set i: 0
+  while: i < json_size(sections) and i < 25
+    set section: json_item(sections, i)
+    set option: discord_select_option(menu, text_sub_runes(json_string(section, "title"), 0, 100), json_string(section, "id"), "", json_string(section, "emoji"))
+    if: json_string(section, "id") == shown
+      call: json_set_bool(option, "default", 1)
+    set i: i + 1
+  return: 0
+
+# Answers a deferred /mc profile. Returns 0 when the server has no such profile.
+fn profile_show(event ptr, link ptr) -> int:
+  set profile: profile_fetch(json_string(link, "uuid"), actor_id(event) == json_string(link, "discord_id"), "")
+  if: profile == native_null()
+    return: 0
+  call: discord_followup(event, discord_private(profile_message(profile, link, "", 0), 1))
+  return: 1
+
+# Another page was chosen, or the live button pressed.
+fn profile_component(id string, event ptr) -> int:
+  set parts: text_split(id, ":")
+  set what: json_as_text(json_item(parts, 0))
+  if: what != "mc_profile" and what != "mc_live" and what != "mc_still"
+    return: 0
+  set user: json_as_text(json_item(parts, 1))
+  if: user != actor_id(event) and not is_admin(event)
+    call: respond(event, tr("mc_profile_admin_only"), 1)
+    return: 1
+  set link: mclinks_find(user)
+  if: link == native_null() or not profile_wanted()
+    call: respond(event, tr("mc_not_linked"), 1)
+    return: 1
+  set wanted: json_as_text(json_item(parts, 2))
+  if: what == "mc_profile"
+    set wanted: json_as_text(json_item(json_get(json_get(event, "data"), "values"), 0))
+  # The page that was live until now is not updated any more.
+  if: profile_lives != native_null()
+    call: json_remove(profile_lives, json_string(json_get(event, "message"), "id"))
+    call: json_remove(profile_shown, json_string(json_get(event, "message"), "id"))
+  call: discord_respond(event, 6, native_null())
+  set profile: profile_fetch(json_string(link, "uuid"), user == actor_id(event), "")
+  if: profile == native_null()
+    call: discord_followup_text(event, tr("mc_profile_failed"), 1)
+    return: 1
+  # The inventory is live by itself, the other pages on request.
+  set live: what == "mc_live" or (what == "mc_profile" and wanted == "inventory")
+  if: live
+    set live: list_by(json_get(profile, "sections"), "id", wanted) != native_null()
+  if: live
+    set live: profile_live_start(event, profile, link, wanted)
+  call: discord_edit_reply(event, profile_message(profile, link, wanted, live))
+  return: 1
+
+# ---- live pages ----
+
+# Returns 0 when too many are live already.
+fn profile_live_start(event ptr, profile ptr, link ptr, page string) -> int:
+  if: profile_lives == native_null()
+    set profile_lives: json_retain(json_object())
+    set profile_shown: json_retain(json_object())
+  set id: json_string(json_get(event, "message"), "id")
+  if: id == "" or json_size(profile_lives) >= 25
+    return: 0
+  set profile_live_last: profile_live_last + 1
+  call: json_set_int(profile_lives, id, profile_live_last)
+  call: json_set_text(profile_shown, id, profile_state(profile, page))
+  set work: json_object()
+  call: json_set_text(work, "message", id)
+  call: json_set_int(work, "turn", profile_live_last)
+  call: json_set_text(work, "page", page)
+  call: json_set_text(work, "application_id", json_string(event, "application_id"))
+  call: json_set_text(work, "token", json_string(event, "token"))
+  call: json_set_bool(work, "self", actor_id(event) == json_string(link, "discord_id"))
+  call: json_set(work, "link", json_copy(link))
+  call: json_set(work, "profile", json_copy(profile))
+  if: ow_rt_spawn(native_callback("profile_live_task"), json_write(work, 0)) == 0
+    return: 1
+  call: json_remove(profile_lives, id)
+  return: 0
+
+# What is on a page, to see whether it changed.
+fn profile_state(profile ptr, page string) -> string:
+  return: json_write(json_get(list_by(json_get(profile, "sections"), "id", page), "fields"), 0)
+
+fn profile_live_current(work ptr) -> int:
+  return: json_number(profile_lives, json_string(work, "message")) == json_number(work, "turn")
+
+# Discord accepts edits of an answer for 15 minutes; a live page ends after 5.
+fn profile_live_task(unused int) -> int:
+  set work: json_parse(task_payload())
+  set until: time_now() + 300.0
+  set failed: 0
+  while: time_now() < until and failed < 5 and profile_live_current(work) and not runtime_stopping()
+    set mark: pool_mark()
+    call: task_sleep(3000.0)
+    if: profile_live_current(work) and not runtime_stopping()
+      set failed: profile_live_update(work, failed)
+    call: pool_release(mark)
+  if: not profile_live_current(work) or runtime_stopping()
+    return: 0
+  call: json_remove(profile_lives, json_string(work, "message"))
+  # The last state stays, with the button to start again.
+  call: profile_live_show(work, json_parse(json_string(profile_shown, json_string(work, "message"))), 0)
+  return: json_remove(profile_shown, json_string(work, "message"))
+
+# Returns how often in a row it did not work.
+fn profile_live_update(work ptr, failed int) -> int:
+  set page: json_string(work, "page")
+  set now: profile_fetch(json_string(json_get(work, "link"), "uuid"), json_flag(work, "self"), page)
+  if: list_by(json_get(now, "sections"), "id", page) == native_null()
+    return: failed + 1
+  set state: profile_state(now, page)
+  if: state == json_string(profile_shown, json_string(work, "message")) or not profile_live_current(work)
+    return: 0
+  call: json_set_text(profile_shown, json_string(work, "message"), state)
+  if: profile_live_show(work, json_parse(state), 1) == native_null()
+    return: failed + 1
+  return: 0
+
+fn profile_live_show(work ptr, fields ptr, live int) -> ptr:
+  set profile: json_copy(json_get(work, "profile"))
+  call: json_set(list_by(json_get(profile, "sections"), "id", json_string(work, "page")), "fields", fields)
+  return: discord_edit_reply(work, profile_message(profile, json_get(work, "link"), json_string(work, "page"), live))
+
+# ---- /mc players ----
+
+# Who is online on every server, "" when no server can say it. Vanished players
+# are not in it, so everyone may see it.
+fn profile_players() -> string:
+  set answers: gamelink_ask("players", 5000.0)
+  if: json_size(answers) == 0
+    set answer: profile_rcon("players")
+    if: json_kind(json_get(answer, "players")) != "array"
+      return: ""
+    call: json_push(answers, answer)
+  set answers: profile_sorted(answers)
+  set lines: json_array()
+  set i: 0
+  while: i < json_size(answers)
+    set answer: json_item(answers, i)
+    set names: profile_names(json_get(answer, "players"))
+    call: json_push_text(lines, "**" + profile_plain(json_string(answer, "server")) + "** (" + json_size(names) + " / " + json_number(answer, "max") + ")\n" + first_text(text_join(names, ", "), "—"))
+    set i: i + 1
+  set text: text_join(lines, "\n\n")
+  if: text_runes(text) > 4000
+    set text: text_sub_runes(text, 0, 4000) + "…"
+  return: text
+
+# By server name: the answers arrive in any order.
+fn profile_sorted(answers ptr) -> ptr:
+  set out: json_array()
+  while: json_size(answers) > 0
+    set first: 0
+    set i: 1
+    while: i < json_size(answers)
+      if: text_compare(json_string(json_item(answers, i), "server"), json_string(json_item(answers, first), "server")) < 0
+        set first: i
+      set i: i + 1
+    call: json_push(out, json_copy(json_item(answers, first)))
+    call: json_remove_at(answers, first)
+  return: out
+
+fn profile_names(players ptr) -> ptr:
+  set names: json_array()
+  set i: 0
+  while: i < json_size(players)
+    set name: profile_plain(json_string(json_item(players, i), "name"))
+    if: json_flag(json_item(players, i), "afk")
+      set name: name + " 💤"
+    call: json_push_text(names, name)
+    set i: i + 1
+  return: names
+
+# Underscores are common in names and would make them italic.
+fn profile_plain(name string) -> string:
+  return: text_replace(text_replace(name, "_", "\\_"), "*", "\\*")
