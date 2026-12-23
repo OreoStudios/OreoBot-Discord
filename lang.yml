@@ -252,6 +252,18 @@ en:
   # ── MC players embed ─────────────────────────────────────
   mc_players_embed_title: "⛏️ Online Players"
 
+  # OEssentials: events, /mc profile
+  mc_event_join: "{player} joined the server"
+  mc_event_first_join: "{player} joined the server for the first time"
+  mc_event_quit: "{player} left the server"
+  mc_event_advancement: "{player} has made the advancement {advancement}"
+  mc_event_start: "✅ {server} has started"
+  mc_event_stop: "🛑 {server} has stopped"
+  mc_profile_menu: "Show something else..."
+  mc_profile_live: "Live"
+  mc_profile_live_stop: "Stop live"
+  mc_profile_failed: "⚠️ The Minecraft server did not answer. Please try again later."
+
   # ── Link filter ──────────────────────────────────────────
   linkfilter_warning: "{user} You are not allowed to post links here."
   antiscam_warning: "⚠️ {user}, your message was removed for looking like a scam. If this was a mistake, contact a moderator."
@@ -553,6 +565,18 @@ fr:
 
   # ── MC players embed ─────────────────────────────────────
   mc_players_embed_title: "⛏️ Joueurs en ligne"
+
+  # OEssentials: events, /mc profile
+  mc_event_join: "{player} a rejoint le serveur"
+  mc_event_first_join: "{player} a rejoint le serveur pour la première fois"
+  mc_event_quit: "{player} a quitté le serveur"
+  mc_event_advancement: "{player} a obtenu le succès {advancement}"
+  mc_event_start: "✅ {server} a démarré"
+  mc_event_stop: "🛑 {server} s'est arrêté"
+  mc_profile_menu: "Afficher autre chose..."
+  mc_profile_live: "En direct"
+  mc_profile_live_stop: "Arrêter le direct"
+  mc_profile_failed: "⚠️ Le serveur Minecraft n'a pas répondu. Réessayez plus tard."
 
   # ── Filtre de liens ──────────────────────────────────────
   linkfilter_warning: "{user} Vous n'êtes pas autorisé à publier des liens ici."

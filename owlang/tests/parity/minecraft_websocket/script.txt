@@ -1,0 +1,61 @@
+# Two servers with OEssentials on the WebSocket of the chat bridge. No RCON and no RabbitMQ.
+answer GET /users/200000000000000007 200 {"id":"200000000000000007","username":"user07","discriminator":"0","avatar":""}
+event GUILD_CREATE {"id":"300000000000000001","name":"Test Server","owner_id":"9","member_count":2,"roles":[{"id":"300000000000000001","name":"@everyone","permissions":"0"},{"id":"500000000000000010","name":"boss","permissions":"0"}],"channels":[],"members":[],"presences":[],"voice_states":[]}
+channel 400000000000000005
+message 200000000000000007 nobody hears this
+member {"user":{"id":"200000000000000007","username":"seven"},"roles":[],"permissions":"0"}
+slash mc.players
+slash mc.profile
+server up wrong 0123456789abcdeX
+server up lobby 0123456789abcdef
+server up survival 0123456789abcdef
+request GET http://127.0.0.1:25600/oessentials {"headers":"Authorization: Bearer 0123456789abcdef"}
+request GET http://127.0.0.1:25600/oessentials {}
+request GET http://127.0.0.1:25600/ {}
+
+# Discord to every server, a server to Discord and to the other servers.
+message 200000000000000007 hello "there"
+message 200000000000000002 not linked
+server send lobby s1;;u;;{Alex};;{{"text":"Hi all"}}
+server send survival s2;;u;;{Alex};;{{"text":"@everyone"}}
+server send lobby CTRL;;MUTE;;s1;;u
+
+# What happens in the game.
+server send lobby CTRL;;EVENT;;s1;;11111111-2222-3333-4444-555555555555;;JOIN;;{lobby};;{Seven_7};;{}
+server send lobby CTRL;;EVENT;;s1;;11111111-2222-3333-4444-555555555555;;FIRST_JOIN;;{lobby};;{Seven_7};;{}
+server send lobby CTRL;;EVENT;;s1;;11111111-2222-3333-4444-555555555555;;QUIT;;{lobby};;{Seven_7};;{}
+server send lobby CTRL;;EVENT;;s1;;11111111-2222-3333-4444-555555555555;;DEATH;;{lobby};;{Seven_7};;{Seven_7 fell @everyone}
+server send lobby CTRL;;EVENT;;s1;;../../x;;ADVANCEMENT;;{lobby};;{Seven_7};;{Stone Age}
+server send lobby CTRL;;EVENT;;s1;;00000000-0000-0000-0000-000000000000;;START;;{lobby};;{};;{}
+server send lobby CTRL;;EVENT;;s1;;00000000-0000-0000-0000-000000000000;;STOP;;{lobby};;{};;{}
+server send lobby CTRL;;EVENT;;s1;;u;;UNKNOWN;;{lobby};;{Seven_7};;{x}
+server send lobby CTRL;;EVENT;;s1
+server send lobby ANSWER;;999;;{"players":[]}
+server send lobby ASK;;1;;players
+
+# Players of all servers, for everyone.
+server answer lobby players => {"server":"lobby_1","max":100,"players":[{"name":"Seven_7","afk":false},{"name":"Alex","afk":true}]}
+server answer survival players => {"server":"survival","max":20,"players":[]}
+slash mc.players
+
+# The profile comes from the server where the player is; a menu shows the other pages.
+server answer lobby profile 11111111-2222-3333-4444-555555555555 self => {"online":false,"sections":[{"id":"overview","title":"Offline","emoji":"👤","fields":[]}]}
+server answer survival profile 11111111-2222-3333-4444-555555555555 self => {"online":true,"sections":[{"id":"overview","title":"Overview","emoji":"👤","fields":[{"name":"Health","value":"20 / 20","inline":true},{"name":"","value":"no name","inline":true},{"name":"empty","value":"","inline":true}]},{"id":"mail","title":"Mail","emoji":"✉️","fields":[{"name":"Messages","value":"**Alex**\n> private","inline":false}]}]}
+server answer survival profile 11111111-2222-3333-4444-555555555555 staff => {"online":true,"sections":[{"id":"mail","title":"Mail","emoji":"✉️","fields":[{"name":"Messages","value":"**Alex**","inline":false}]}]}
+slash mc.profile
+select mc_profile:200000000000000007 ["mail"]
+select mc_profile:200000000000000007 ["gone"]
+select mc_profile:200000000000000002 ["mail"]
+member {"user":{"id":"200000000000000002","username":"plain"},"roles":[],"permissions":"0"}
+select mc_profile:200000000000000007 ["mail"]
+slash mc.profile {"user":{"user":"200000000000000007"}}
+member {"user":{"id":"200000000000000001","username":"boss"},"roles":["500000000000000010"],"permissions":"0"}
+select mc_profile:200000000000000007 ["mail"]
+slash mc.profile {"user":{"user":"200000000000000007"}}
+slash mc.status
+
+# A server that leaves is no longer asked.
+server down survival
+wait 300
+slash mc.players
+message 200000000000000007 only the lobby

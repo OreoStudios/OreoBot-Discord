@@ -64,6 +64,19 @@ silence after a song, as Discord asks.
 - `{member_count}` in custom commands is the real count; the Go bot shows 0.
 - Error texts of network failures are worded differently.
 
+## New
+
+These are off unless the configuration asks for them, except the last two.
+
+- OEssentials servers can connect over a WebSocket instead of RabbitMQ. (`minecraft_websocket`)
+- Joins, quits, deaths, advancements, starts and stops of the game. (`minecraft_websocket`)
+- `/mc profile` with a page for each module of OEssentials, also live, and `/mc players`
+  for everyone, over the WebSocket, RabbitMQ or RCON. (`minecraft_live`, `minecraft_rabbit`,
+  `minecraft_oessentials`)
+- A message from a game channel no longer repeats the name of the player.
+- Without `mc_channel_id`, channels that not every player can read are not posted in
+  Discord. The Go bot posted staff chat too. This needs the plugin version that marks them.
+
 ## Kept as they are
 
 These look like mistakes in the Go bot. They were kept because changing them

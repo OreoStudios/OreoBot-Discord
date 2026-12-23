@@ -58,6 +58,26 @@ fn lang_built_in(code string, key string) -> string:
         return: "Échec du renommage du salon : {error}"
       case "channel_renamed":
         return: "Salon renommé en `{name}`."
+      case "mc_event_join":
+        return: "{player} a rejoint le serveur"
+      case "mc_event_first_join":
+        return: "{player} a rejoint le serveur pour la première fois"
+      case "mc_event_quit":
+        return: "{player} a quitté le serveur"
+      case "mc_event_advancement":
+        return: "{player} a obtenu le succès {advancement}"
+      case "mc_event_start":
+        return: "✅ {server} a démarré"
+      case "mc_event_stop":
+        return: "🛑 {server} s'est arrêté"
+      case "mc_profile_menu":
+        return: "Afficher autre chose..."
+      case "mc_profile_live":
+        return: "En direct"
+      case "mc_profile_live_stop":
+        return: "Arrêter le direct"
+      case "mc_profile_failed":
+        return: "⚠️ Le serveur Minecraft n'a pas répondu. Réessayez plus tard."
       default:
         return: ""
   if: code == "en"
@@ -68,6 +88,26 @@ fn lang_built_in(code string, key string) -> string:
         return: "Failed to rename channel: {error}"
       case "channel_renamed":
         return: "Channel renamed to `{name}`."
+      case "mc_event_join":
+        return: "{player} joined the server"
+      case "mc_event_first_join":
+        return: "{player} joined the server for the first time"
+      case "mc_event_quit":
+        return: "{player} left the server"
+      case "mc_event_advancement":
+        return: "{player} has made the advancement {advancement}"
+      case "mc_event_start":
+        return: "✅ {server} has started"
+      case "mc_event_stop":
+        return: "🛑 {server} has stopped"
+      case "mc_profile_menu":
+        return: "Show something else..."
+      case "mc_profile_live":
+        return: "Live"
+      case "mc_profile_live_stop":
+        return: "Stop live"
+      case "mc_profile_failed":
+        return: "⚠️ The Minecraft server did not answer. Please try again later."
       default:
         return: ""
   return: ""

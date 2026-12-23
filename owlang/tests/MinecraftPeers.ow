@@ -39,6 +39,8 @@ fn peer_play(verb string, args string) -> int:
       return: peer_relay_verb(peer_word(args), peer_rest(args))
     case "mongo":
       return: peer_mongo_verb(peer_word(args), peer_rest(args))
+    case "server":
+      return: peer_server_verb(peer_word(args), peer_rest(args))
     default:
       return: 0
 
@@ -129,6 +131,9 @@ fn peer_rcon_packet(client ptr, id int, kind int, body string) -> int:
       set junk: blob_new()
       call: blob_append_int(junk, 5, 4, 0)
       return: sock_send(client, junk) == 0
+    case "@wait":
+      call: json_set_text(peer_rcon_answers, body, peer_rest(answer))
+      return: peer_rcon_long(client, id, blob_text("WAIT"))
     case "@silent":
       return: 1
     case "@repeat":
@@ -182,10 +187,39 @@ fn peer_pack(text string) -> string:
     set i: i + 1
   return: text_join(out, ";;")
 
+# A live page asks again and again; only the first time counts.
+fn peer_asked(question string) -> int:
+  # "profile <uuid> self <page>", with the server in front on the WebSocket
+  if: json_size(text_split(text_sub(question, text_find(question, "profile ", 0), -1), " ")) < 4
+    return: 1
+  if: peer_asked_before == native_null()
+    set peer_asked_before: json_retain(json_object())
+  if: json_has(peer_asked_before, question)
+    return: 0
+  call: json_set_int(peer_asked_before, question, 1)
+  return: 1
+
+# A server with OEssentials on RabbitMQ: CTRL;;ASK;;<id>;;<queue>;;<question>
+fn peer_chat_asked(text string) -> int:
+  set parts: text_split(text, ";;")
+  set question: json_as_text(json_item(parts, 4))
+  if: peer_asked(question)
+    call: peer_log("CHAT", "asked " + question)
+  set answer: json_string(peer_server_answers, "chat " + question)
+  if: answer == "" or answer == "-"
+    return: 0
+  set head: "ANSWER;;" + json_as_text(json_item(parts, 2)) + ";;"
+  set properties: json_parse("{\"app_id\":\"parity\"}")
+  call: amqp_publish(peer_chat, "", json_as_text(json_item(parts, 3)), properties, blob_text(head + "WAIT"))
+  return: amqp_publish(peer_chat, "", json_as_text(json_item(parts, 3)), properties, blob_text(head + answer))
+
 fn peer_chat_task(unused int) -> int:
   while: amqp_receive(peer_chat, 60000.0) >= 0
     if: json_string(amqp_message(peer_chat), "app_id") != "parity" and amqp_text(peer_chat) != ""
-      call: peer_log("CHAT", json_string(amqp_message(peer_chat), "content_type") + " " + amqp_text(peer_chat))
+      if: text_sub(amqp_text(peer_chat), 0, 11) == "CTRL;;ASK;;"
+        call: peer_chat_asked(amqp_text(peer_chat))
+      else:
+        call: peer_log("CHAT", json_string(amqp_message(peer_chat), "content_type") + " " + amqp_text(peer_chat))
   return: 0
 
 # ---- relays ----
@@ -237,6 +271,65 @@ fn peer_relay_step(from ptr, to ptr) -> int:
   if: data == native_null()
     return: contains_text(sock_error(), "timeout")
   return: sock_send(to, data) == 0
+
+# ---- servers with OEssentials, connected by WebSocket ----
+
+global peer_server_answers ptr: native_null()
+global peer_asked_before ptr: native_null()
+
+# server up <name> <token>, server down <name>, server send <name> a;;{text},
+# server answer <name> <question> => <json>
+fn peer_server_verb(what string, args string) -> int:
+  set name: peer_word(args)
+  switch: what
+    case "up":
+      call: ow_rt_spawn(native_callback("peer_server_task"), args)
+      call: queue_pop("server-ready", 5000.0)
+    case "send":
+      call: queue_push("server-" + name, peer_pack(peer_rest(args)))
+    case "down":
+      call: queue_push("server-" + name, "DOWN")
+    default:
+      if: peer_server_answers == native_null()
+        set peer_server_answers: json_retain(json_object())
+      set at: text_find(args, " => ", 0)
+      call: json_set_text(peer_server_answers, text_sub(args, 0, at), text_sub(args, at + 4, -1))
+  return: 1
+
+fn peer_server_task(unused int) -> int:
+  set name: peer_word(task_payload())
+  set socket: ws_connect("ws://127.0.0.1:25600/oessentials", "Authorization: Bearer " + peer_rest(task_payload()), 3000)
+  if: socket == native_null()
+    call: peer_log("SERVER " + name, "refused")
+    return: queue_push("server-ready", "1")
+  call: ws_send(socket, "PING")
+  if: ws_receive(socket, 3000.0) == 1
+    call: peer_log("SERVER " + name, "connected, " + ws_text(socket))
+  call: queue_push("server-ready", "1")
+  set got: 0
+  while: got >= 0
+    set mark: pool_mark()
+    set text: queue_pop("server-" + name, 20.0)
+    if: text == "DOWN"
+      call: ws_shutdown(socket, 1000)
+    else:
+      if: text != ""
+        call: ws_send(socket, text)
+    set got: ws_receive(socket, 20.0)
+    if: got == 1
+      call: peer_server_heard(socket, name, ws_text(socket))
+    call: pool_release(mark)
+  return: ws_close(socket, 1000)
+
+fn peer_server_heard(socket ptr, name string, text string) -> int:
+  if: text_sub(text, 0, 5) != "ASK;;"
+    return: peer_log("SERVER " + name, text)
+  set text: text_sub(text, 5, -1)
+  set at: text_find(text, ";;", 0)
+  set question: text_sub(text, at + 2, -1)
+  if: peer_asked(name + " " + question)
+    call: peer_log("SERVER " + name, "asked " + question)
+  return: ws_send(socket, "ANSWER;;" + text_sub(text, 0, at) + ";;" + json_string(peer_server_answers, name + " " + question))
 
 # ---- MongoDB ----
 

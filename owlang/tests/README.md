@@ -43,8 +43,9 @@ Script verbs:
 | `music lavalink up`, `down`, `drop`, `forget`, `noresume`, `end <reason>` | the mock Lavalink server on port 2333; `answer GET lavalink/loadtracks 200 {...}` and `answer PATCH lavalink/player ...` (or `lavalink/track`) set its answers |
 | `shutdown` | stops the bot with SIGTERM, to record what it does then; the last step |
 | `before <line>` | does a line before the bot connects, for servers it needs at its start |
-| `rcon up <password>`, `rcon down`, `rcon answer <command> => <text>` | a Minecraft server on port 25599 that logs its commands; the password `mute` hangs up on logins. An answer may start with `@close` or `@half` (hang up once), `@garbage`, `@silent` or be `@repeat <n> <text>`. The bots' end markers for long answers are not logged |
-| `chat watch`, `chat send a;;{text}` | logs what a bot publishes to `chat_sync` on the local RabbitMQ server; sends to it, with texts in braces as base64 |
+| `rcon up <password>`, `rcon down`, `rcon answer <command> => <text>` | a Minecraft server on port 25599 that logs its commands; the password `mute` hangs up on logins. An answer may start with `@close` or `@half` (hang up once), `@wait` (say WAIT once), `@garbage`, `@silent` or be `@repeat <n> <text>`. The bots' end markers for long answers are not logged |
+| `chat watch`, `chat send a;;{text}` (`server answer chat <question> => <json>` answers over RabbitMQ) | logs what a bot publishes to `chat_sync` on the local RabbitMQ server; sends to it, with texts in braces as base64 |
+| `server up <name> <token>`, `server down <name>`, `server send <name> a;;{text}`, `server answer <name> <question> => <json>` | a Minecraft server with OEssentials that connects to the WebSocket of the chat bridge on port 25600; logs what it receives |
 | `relay up <port> <target>`, `relay down <port>` | forwards a local port; going down cuts its connections |
 | `mongo insert <collection> {json}`, `mongo show <collection>`, `mongo indexes <collection>`, `mongo drop` | the database `parity` of the local MongoDB server |
 | `wait <ms>`, `reconnect` | let time pass; drop the gateway connection |
@@ -52,6 +53,8 @@ Script verbs:
 Run `run.sh` as root in a throwaway Debian container with `packages.txt`,
 `socat` and `ffmpeg` installed. `expected/` holds what the Go bot did; CI compares with that
 and needs no Go. `RECORD=<Go bot> run.sh ...` records it again.
+`minecraft_websocket` and `minecraft_oessentials` show features the Go bot never had; their
+`expected/` was recorded with this bot and read by hand.
 The Go bot is commit `888cbf7`, built with `CGO_ENABLED=0 go build .`
 
 `bench.sh` measures answer times, processor time and memory under load, for any of the two.

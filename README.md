@@ -12,10 +12,10 @@ It is one native program of about 11 MB: no Java, Go, Python or Node is needed t
 - **Payments:** PayPal, Stripe, and Coinbase integrations, with polling or webhook notifications where supported by the provider configuration.
 - **Giveaways:** create and manage giveaways, collect entries, and restore giveaway timers after a restart.
 - **Music:** direct playback or a Lavalink backend, with queue and playback controls.
-- **Minecraft (optional):** RCON management, Discord-to-Minecraft account linking, and player profile features.
+- **Minecraft (optional):** RCON management, Discord-to-Minecraft account linking, and player profiles. With the OEssentials plugin, `/mc profile` has a page for every module and can follow the game live.
 - **GitHub notifications (optional):** subscribe Discord channels to repository activity and releases.
 - **Storage:** SQLite by default, optional MongoDB, and JSON-backed guild state.
-- **Chat bridge (optional):** connect a Discord channel with a Minecraft server through RabbitMQ.
+- **Chat bridge (optional):** connect a Discord channel with Minecraft servers through RabbitMQ or a WebSocket, with joins, deaths and advancements.
 
 Most optional features are disabled in the sample configuration. Configure and enable only the integrations you use.
 
@@ -70,6 +70,15 @@ For development on Debian 13, install the packages in `owlang/packages.txt`; the
 The `enabled` flags control optional features. For example, set `music.enabled` to `true` to enable music commands, or `minecraft.enabled` to `true` to enable Minecraft commands. See `config.example.json` for the full set of options.
 
 Keep real bot tokens, API keys, webhook secrets, payment credentials, and database credentials private. Do not commit live credentials to a public repository; use private deployment configuration and rotate any credential that has been exposed.
+
+### OEssentials
+
+Set `minecraft.oessentials` to `true`, and in `chat_bridge` set `enabled`, `channel_id` and one of these:
+
+- **RabbitMQ:** `rabbitmq_uri`, the same server as in the plugin.
+- **WebSocket:** `websocket_port`, a free port that the Minecraft servers can reach, and `websocket_token`, any text of at least 16 characters. The plugin gets the same token and `ws://<address of the bot>:<port>`. Outside your own network, put a reverse proxy with TLS in front and use `wss://`.
+
+`events` posts joins, quits, deaths and advancements, in `events_channel_id` or else in the chat channel. Without `mc_channel_id`, only game channels that every player can read are posted.
 
 ## Pterodactyl
 
