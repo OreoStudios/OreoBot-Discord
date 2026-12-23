@@ -1106,6 +1106,30 @@ active_language: en</pre>
           <tr><td><code>level</code></td><td><span class="badge-req">Required</span></td><td>Volume from 0 to 100</td></tr>
         </tbody></table></div>
       </div>
+
+      <div class="cmd-block">
+        <div class="cmd-name">/seek <span class="badge-perm">DJ</span></div>
+        <div class="cmd-desc" data-t="seek-desc">Jump to another place in the song.</div>
+        <div class="cmd-opts"><table><thead><tr><th>Option</th><th>Required</th><th>Description</th></tr></thead><tbody>
+          <tr><td><code>position</code></td><td><span class="badge-req">Required</span></td><td><code>1:30</code>, or <code>+30</code> and <code>-10</code> seconds from now</td></tr>
+        </tbody></table></div>
+      </div>
+
+      <div class="cmd-block">
+        <div class="cmd-name">/loop <span class="badge-perm">DJ</span></div>
+        <div class="cmd-desc" data-t="loop-desc">Repeat the song or the queue, until /stop.</div>
+        <div class="cmd-opts"><table><thead><tr><th>Option</th><th>Required</th><th>Description</th></tr></thead><tbody>
+          <tr><td><code>mode</code></td><td><span class="badge-req">Required</span></td><td><code>off</code>, <code>song</code> or <code>queue</code></td></tr>
+        </tbody></table></div>
+      </div>
+
+      <div class="cmd-block">
+        <div class="cmd-name">/effect <span class="badge-perm">DJ</span></div>
+        <div class="cmd-desc" data-t="effect-desc">Change how the music sounds, until /stop.</div>
+        <div class="cmd-opts"><table><thead><tr><th>Option</th><th>Required</th><th>Description</th></tr></thead><tbody>
+          <tr><td><code>name</code></td><td><span class="badge-req">Required</span></td><td><code>off</code>, <code>bass</code>, <code>treble</code>, <code>nightcore</code>, <code>slowed</code> or <code>8d</code></td></tr>
+        </tbody></table></div>
+      </div>
     </section>
 
     <!-- MINECRAFT -->
@@ -2182,6 +2206,9 @@ chat_sync:
     'queue-desc':{ en: 'Show the current song queue including the now-playing song.', fr: 'Afficher la file d\'attente actuelle y compris la chanson en cours.' },
     'nowp-desc':{ en: 'Show details about the currently playing song (title, duration, requester).', fr: 'Afficher les détails de la chanson en cours (titre, durée, demandeur).' },
     'pausres-desc':{ en: 'Pause or resume playback.', fr: 'Mettre en pause ou reprendre la lecture.' },
+    'seek-desc': { en: 'Jump to another place in the song.', fr: 'Aller à un autre moment de la musique.' },
+    'loop-desc': { en: 'Repeat the song or the queue, until /stop.', fr: 'Répéter la musique ou la file, jusqu\'à /stop.' },
+    'effect-desc': { en: 'Change how the music sounds, until /stop.', fr: 'Changer le son de la musique, jusqu\'à /stop.' },
     'vol-desc': { en: 'Change the playback volume.', fr: 'Modifier le volume de lecture.' },
     'vol-r1':   { en: 'Volume from 0 to 100', fr: 'Volume de 0 à 100' },
 

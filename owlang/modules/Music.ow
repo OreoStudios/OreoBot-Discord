@@ -1,11 +1,12 @@
-import "DirectAudio.ow"
+import "DirectPlayer.ow"
 import "Lavalink.ow"
 
 # Music commands and the players, one per guild.
 
 # "direct" or "lavalink" once the backend works, "" before.
 global music_backend string: ""
-# guild -> {queue, now, playing, paused, volume, joined, channel, turn, stopped, busy}
+# guild -> {queue, now, again, playing, sounded, paused, volume, effect, loop, joined,
+# channel, turn, stopped, busy} and what DirectPlayer.ow keeps
 global music_players ptr: native_null()
 global music_songs int: 0
 
@@ -22,10 +23,23 @@ fn music_commands(commands ptr) -> int:
   call: discord_command(commands, "nowplaying", "Show the currently playing song", "")
   call: discord_command(commands, "pause", "Pause playback", "")
   call: discord_command(commands, "resume", "Resume playback", "")
+  set seek: discord_command(commands, "seek", "Jump to another place in the song", "")
+  call: discord_option(seek, 3, "position", "1:30, or +30 and -10 seconds from now", 1)
+  set loop: discord_option(discord_command(commands, "loop", "Repeat the song or the queue", ""), 3, "mode", "What to repeat", 1)
+  call: discord_choice(loop, "Off", json_text("off"))
+  call: discord_choice(loop, "This song", json_text("song"))
+  call: discord_choice(loop, "The queue", json_text("queue"))
+  set effect: discord_option(discord_command(commands, "effect", "Change how the music sounds", ""), 3, "name", "The effect", 1)
+  call: discord_choice(effect, "Off", json_text("off"))
+  call: discord_choice(effect, "Bass boost", json_text("bass"))
+  call: discord_choice(effect, "Treble boost", json_text("treble"))
+  call: discord_choice(effect, "Nightcore", json_text("nightcore"))
+  call: discord_choice(effect, "Slowed", json_text("slowed"))
+  call: discord_choice(effect, "8D", json_text("8d"))
   return: 0
 
 fn music_slash(name string, event ptr) -> int:
-  if: not regex_test("^(play|skip|stop|queue|volume|nowplaying|pause|resume)$", name)
+  if: not regex_test("^(play|skip|stop|queue|volume|nowplaying|pause|resume|seek|loop|effect)$", name)
     return: 0
   if: not cfg_flag("music.enabled")
     call: respond(event, tr("music_disabled"), 1)
@@ -48,6 +62,12 @@ fn music_slash(name string, event ptr) -> int:
       call: music_nowplaying(event)
     case "pause":
       call: music_pause(event)
+    case "seek":
+      call: music_seek(event)
+    case "loop":
+      call: music_loop(event)
+    case "effect":
+      call: music_effect(event)
     default:
       call: music_resume(event)
   return: 1
@@ -152,6 +172,12 @@ fn music_next(guild string) -> int:
   if: not json_flag(player, "joined")
     return: 0
   set queue: json_get(player, "queue")
+  if: json_has(player, "again")
+    set repeated: json_array()
+    call: json_push(repeated, json_get(player, "again"))
+    set queue: list_join(repeated, queue)
+    call: json_set(player, "queue", queue)
+    call: json_remove(player, "again")
   if: json_size(queue) == 0
     call: json_remove(player, "now")
     return: ow_rt_spawn(native_callback("music_idle_task"), guild)
@@ -160,6 +186,8 @@ fn music_next(guild string) -> int:
   call: json_remove_at(queue, 0)
   call: json_set_bool(player, "playing", 1)
   call: json_set_bool(player, "paused", 0)
+  call: json_set_bool(player, "sounded", 0)
+  call: json_remove(player, "seek")
   call: json_set_int(player, "turn", json_number(player, "turn") + 1)
   set start: json_object()
   call: json_set_text(start, "guild", guild)
@@ -178,7 +206,23 @@ fn music_play_task(unused int) -> int:
     call: lava_play(guild, player, json_number(start, "turn"), song)
   # After /stop, or when another song took over, there is nothing to continue.
   if: json_number(json_get(player, "now"), "id") == json_number(song, "id") and not runtime_stopping()
+    # What could not be played is not repeated: that would never end.
+    if: json_flag(player, "sounded")
+      call: music_repeat(player, music_stopped(player, json_number(start, "turn")))
     call: music_next(guild)
+  return: 0
+
+# After /skip a repeated song gives way; the queue goes round with it.
+fn music_repeat(player ptr, skipped int) -> int:
+  set loop: json_string(player, "loop")
+  set song: json_parse(json_write(json_get(player, "now"), 0))
+  # Stream addresses expire, so the direct backend asks again.
+  if: music_backend == "direct" and json_string(song, "stream") != json_string(song, "url")
+    call: json_set_text(song, "stream", "")
+  if: loop == "queue"
+    return: json_push(json_get(player, "queue"), song)
+  if: loop == "song" and not skipped
+    return: json_set(player, "again", song)
   return: 0
 
 fn music_idle_task(unused int) -> int:
@@ -199,6 +243,9 @@ fn music_halt(guild string) -> int:
   call: music_lock(player)
   call: json_set(player, "queue", json_array())
   call: json_remove(player, "now")
+  call: json_remove(player, "again")
+  call: json_remove(player, "loop")
+  call: json_remove(player, "effect")
   call: json_set_bool(player, "playing", 0)
   call: json_set_bool(player, "paused", 0)
   call: music_cancel(player)
@@ -310,13 +357,77 @@ fn music_volume(event ptr) -> int:
     set level: 100
   set guild: guild_of(event)
   set player: music_player(guild)
-  # The direct backend uses it from the next song on.
+  set changed: level != json_number(player, "volume")
   call: json_set_int(player, "volume", level)
+  if: music_backend == "direct" and changed
+    call: music_change(player)
   if: music_backend == "lavalink"
     set body: json_object()
     call: json_set_int(body, "volume", level)
     call: lava_change(guild, player, body)
   return: respond(event, tr1("music_volume_set", "level", "" + level), 0)
+
+# Tells the direct player to use the new settings. Between two songs the next one does.
+fn music_change(player ptr) -> int:
+  return: json_set_int(player, "change", json_number(player, "change") + 1)
+
+fn music_seek(event ptr) -> int:
+  if: not is_dj(event)
+    return: respond(event, tr("music_dj_required"), 1)
+  set guild: guild_of(event)
+  set player: music_player(guild)
+  set song: json_get(player, "now")
+  if: not json_flag(player, "playing") or song == native_null()
+    return: respond(event, tr("music_nothing_playing"), 1)
+  if: direct_is_live(song)
+    return: respond(event, tr("music_seek_live"), 1)
+  set text: discord_option_text(event, "position", "")
+  set now: 0.0
+  if: regex_test("^\\s*[+-]", text)
+    if: music_backend == "direct"
+      set now: direct_position(guild, player)
+    else:
+      set now: lava_position(guild)
+  set at: music_place(text, now)
+  if: at < 0.0 or at >= text_to_float(json_string(song, "seconds"))
+    return: respond(event, tr1("music_seek_invalid", "duration", music_duration(json_string(song, "seconds"))), 1)
+  if: music_backend == "direct"
+    call: json_set_float(player, "seek", at)
+    call: music_change(player)
+  else:
+    set body: json_object()
+    call: json_set(body, "position", json_parse(text_fixed(at * 1000.0, 0)))
+    call: lava_change(guild, player, body)
+  return: respond(event, tr1("music_seek_done", "position", music_duration(text_fixed(at, 0))), 0)
+
+fn music_loop(event ptr) -> int:
+  if: not is_dj(event)
+    return: respond(event, tr("music_dj_required"), 1)
+  set mode: discord_option_text(event, "mode", "off")
+  call: json_set_text(music_player(guild_of(event)), "loop", mode)
+  if: mode == "song" or mode == "queue"
+    return: respond(event, tr("music_loop_" + mode), 0)
+  return: respond(event, tr("music_loop_off"), 0)
+
+fn music_effect(event ptr) -> int:
+  if: not is_dj(event)
+    return: respond(event, tr("music_dj_required"), 1)
+  set guild: guild_of(event)
+  set player: music_player(guild)
+  set effect: discord_option_text(event, "name", "off")
+  if: effect == "off"
+    set effect: ""
+  if: effect != json_string(player, "effect")
+    call: json_set_text(player, "effect", effect)
+    if: music_backend == "direct"
+      call: music_change(player)
+    else:
+      set body: json_object()
+      call: json_set(body, "filters", music_effect_lavalink(effect))
+      call: lava_change(guild, player, body)
+  if: effect == ""
+    return: respond(event, tr("music_effect_off"), 0)
+  return: respond(event, tr1("music_effect_set", "effect", effect), 0)
 
 fn music_nowplaying(event ptr) -> int:
   set player: music_player(guild_of(event))
@@ -331,7 +442,8 @@ fn music_set_paused(event ptr, paused int) -> int:
   set guild: guild_of(event)
   set player: music_player(guild)
   call: json_set_bool(player, "paused", paused)
-  # As in the Go bot, only Lavalink really pauses.
+  if: music_backend == "direct"
+    call: voice_pause(guild, paused)
   if: music_backend == "lavalink"
     set body: json_object()
     call: json_set_bool(body, "paused", paused)

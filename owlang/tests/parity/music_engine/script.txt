@@ -1,0 +1,76 @@
+# What the player of the direct backend can do beyond the Go bot.
+music tone /three.wav 440 3
+music tone /ten.wav 550 10
+music tone /twenty.wav 660 20
+answer GET /guilds/300000000000000001 200 {"id":"300000000000000001","name":"Test Server","member_count":3}
+answer GET /guilds/300000000000000001/roles 200 [{"id":"300000000000000001","name":"@everyone"},{"id":"500000000000000010","name":"DJ"}]
+event GUILD_CREATE {"id":"300000000000000001","name":"Test Server","owner_id":"9","member_count":3,"roles":[{"id":"300000000000000001","name":"@everyone","permissions":"0"},{"id":"500000000000000010","name":"DJ","permissions":"0"}],"channels":[{"id":"450000000000000001","type":2,"name":"Music"},{"id":"450000000000000002","type":2,"name":"Other"}],"members":[],"presences":[],"voice_states":[]}
+
+# Nothing plays; then without the DJ role.
+member {"user":{"id":"200000000000000002","username":"listener","discriminator":"0","avatar":""},"roles":["500000000000000010"],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+event VOICE_STATE_UPDATE {"guild_id":"300000000000000001","channel_id":"450000000000000001","user_id":"200000000000000002","session_id":"u2"}
+slash seek {"position":"0:10"}
+slash effect {"name":"bass"}
+slash effect {"name":"off"}
+member {"user":{"id":"200000000000000002","username":"plain","discriminator":"0","avatar":""},"roles":["500000000000000099"],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+slash seek {"position":"0:10"}
+slash loop {"mode":"song"}
+slash effect {"name":"bass"}
+member {"user":{"id":"200000000000000002","username":"listener","discriminator":"0","avatar":""},"roles":["500000000000000010"],"permissions":"0","joined_at":"2024-01-01T00:00:00Z"}
+
+# A search takes the first song that is more than a preview.
+slash play {"query":"sc: nothing"}
+expect ^POST /webhooks/
+slash play {"query":"plain words"}
+music audio
+
+# Nothing is lost in a pause.
+slash play {"query":"http://127.0.0.1:8099/ten.wav"}
+wait 2000
+music now
+slash pause
+wait 500
+music now
+slash resume
+music now
+music audio
+
+# A new volume is heard at once, and the song goes on where it was.
+slash play {"query":"http://127.0.0.1:8099/twenty.wav"}
+wait 3000
+slash volume {"level":20}
+wait 3000
+slash volume {"level":20}
+music length 19.5 21
+
+# An effect too; nightcore is a quarter faster.
+slash play {"query":"http://127.0.0.1:8099/twenty.wav"}
+wait 3000
+slash effect {"name":"nightcore"}
+music length 16.4 18.5
+slash effect {"name":"off"}
+
+# Repeating a song that needs a new address each time.
+slash loop {"mode":"song"}
+slash play {"query":"plain words"}
+wait 5000
+slash loop {"mode":"off"}
+music length 5.8 6.4
+
+# Repeating the queue; /stop ends it.
+slash loop {"mode":"queue"}
+slash play {"query":"http://127.0.0.1:8099/twenty.wav"}
+wait 1000
+slash play {"query":"http://127.0.0.1:8099/ten.wav"}
+slash skip
+wait 2000
+slash queue
+slash skip
+wait 2000
+slash queue
+slash stop
+slash queue
+music heard
+slash play {"query":"http://127.0.0.1:8099/three.wav"}
+music audio
+slash queue

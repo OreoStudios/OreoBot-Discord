@@ -57,6 +57,13 @@ scenario lists the differences below as the tests see them.
 | A lost Lavalink connection resumes its session and the song plays on | the song was skipped | `music_lavalink_drop` |
 | A forgotten Lavalink session is replaced once | two readers then replaced each other's session every second, for good | `music_lavalink_drop` |
 | Joining gives up after 30 seconds | waited for ever when Discord did not answer | `voice_test` in OWCord |
+| With the direct backend `/pause` stops the sound and `/resume` goes on at the same place | they answered, but the music played on | `music_engine` |
+| With the direct backend `/volume` is heard at once | from the next song on | `music_engine` |
+| With the direct backend a search without `yt:` plays the first SoundCloud result that is more than a preview | always "JSON parse error" | `music_engine` |
+| A song whose server breaks off goes on where it was, with a new address if needed | the rest was dropped | `music_engine_places` |
+| No seven seconds of silence after each song | ffmpeg waited for more | `music_engine` |
+| A link to an audio file shows its length, and `max_song_duration` counts for it | always `0:00` | `music_inside` |
+| New: `/seek`, `/loop` and `/effect`, for both backends | - | `music_engine`, `music_engine_places`, `music_lavalink_engine` |
 | One server's `/stop`, `/volume` and channel do not touch another server's music | the direct backend shared them | none |
 
 The bot sends its own address without 50 zero bytes after it, and five packets of
@@ -98,7 +105,3 @@ changes what people pay or may do:
 - `/purge` reports success even when Discord refuses.
 - The chat bridge stays off when its first connection fails.
 - `auto_mod` settings have no effect.
-- With the direct backend `/pause` and `/resume` answer but the music plays on,
-  and `/volume` counts from the next song.
-- With the direct backend a search without `yt:` asks SoundCloud for five songs,
-  which the bot cannot read: the answer is always "JSON parse error".

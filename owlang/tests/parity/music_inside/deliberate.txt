@@ -41,6 +41,9 @@ DIFFERENT at: music heard
   first : HEARD {"heard":"yes"} as= null
   second: 
 DIFFERENT at: slash play {"query":"https://voice.parity.test/tone.mp3"}
+  first : POST /webhooks/100/token8?wait=true {"embeds":[{"color":1947988,"description":"**[tone.mp3](https://voice.parity.test/tone.mp3)**\nDuration: `0:00` | Requested by: admin\nBackend: `direct`","title":"🎶 Now Playing"}]}
+  second: POST /webhooks/100/token8?wait=true {"embeds":[{"color":1947988,"description":"**[tone.mp3](https://voice.parity.test/tone.mp3)**\nDuration: `0:03` | Requested by: admin\nBackend: `direct`","title":"🎶 Now Playing"}]}
+DIFFERENT at: slash play {"query":"https://voice.parity.test/tone.mp3"}
   first : VOICE 0 {"max_dave_protocol_version":1,"server_id":"300000000000000001","session_id":"voice-session-3","token":"voice-token-3","user_id":"100"} as= null
   second: VOICE 0 {"max_dave_protocol_version":1,"server_id":"300000000000000001","session_id":"voice-session-2","token":"voice-token-2","user_id":"100"} as= null
 DIFFERENT at: slash play {"query":"https://voice.parity.test/tone.mp3"}

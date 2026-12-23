@@ -131,13 +131,31 @@ fn lava_mock_end(reason string) -> int:
 
 # ---- audio ----
 
-# A tone as a WAV file, served at http://127.0.0.1:8099<path>
+fn music_mock_file(path string) -> string:
+  set file: "/tmp/parity-tone" + text_replace(path, "/", "-")
+  if: regex_test("\\.m4a$", path)
+    return: file
+  return: file + ".wav"
+
+# Serves only so many percent of a tone, as when the connection breaks. An .m4a
+# file still tells its whole length then.
+fn music_mock_cut(path string, percent int) -> int:
+  set whole: file_blob(music_mock_file(path), 0)
+  set file: "/tmp/parity-cut"
+  call: file_write_blob(file, blob_slice(whole, 0, blob_size(whole) / 100 * percent), 420)
+  if: percent == 100
+    set file: music_mock_file(path)
+  return: json_set_text(mock_files, path, file)
+
+# A tone as a WAV file (or .m4a), served at http://127.0.0.1:8099<path>
 fn music_mock_tone(path string, frequency string, seconds string) -> int:
-  set file: "/tmp/parity-tone" + text_replace(path, "/", "-") + ".wav"
+  set file: music_mock_file(path)
   set argv: json_parse("[\"ffmpeg\",\"-loglevel\",\"error\",\"-y\",\"-f\",\"lavfi\",\"-i\"]")
   call: json_push_text(argv, "sine=frequency=" + frequency + ":duration=" + seconds)
   call: json_push_text(argv, "-ar")
   call: json_push_text(argv, "48000")
+  call: json_push_text(argv, "-movflags")
+  call: json_push_text(argv, "+faststart")
   call: json_push_text(argv, file)
   set proc: proc_spawn(argv, 0, 1)
   while: true
@@ -153,7 +171,13 @@ fn music_mock_tone(path string, frequency string, seconds string) -> int:
 
 # The checksum of what ffmpeg made since the last report: see ffmpeg.sh.
 fn music_mock_encoded() -> string:
-  set proc: proc_spawn(json_parse("[\"ffmpeg\",\"reference\"]"), 0, 1)
+  return: music_mock_ffmpeg("reference")
+
+fn music_mock_ffmpeg(what string) -> string:
+  set argv: json_array()
+  call: json_push_text(argv, "ffmpeg")
+  call: json_push_text(argv, what)
+  set proc: proc_spawn(argv, 0, 1)
   set out: ""
   while: true
     set part: proc_read(proc, 4096, 60000.0)
@@ -202,6 +226,36 @@ fn music_mock_heard() -> int:
   call: json_set(shown, "bad", json_get(report, "bad"))
   call: lava_mock_note("HEARD", json_write(shown, 0))
   return: voice_peer_clear(mock_voice_peer)
+
+# Waits for the end of the audio: how long it was, and what ffmpeg was asked for.
+fn music_mock_length(least float, most float) -> int:
+  set report: voice_peer_report(mock_voice_peer)
+  set until: time_now() + 90.0
+  while: time_now() < until
+    set before: json_number(report, "frames")
+    call: task_sleep(9000.0)
+    set report: voice_peer_report(mock_voice_peer)
+    if: json_number(report, "frames") == before and before > 0
+      break
+  print: "LENGTH " + json_write(report, 0)
+  set seconds: json_number(report, "frames") * 0.02
+  set shown: json_object()
+  call: json_set_text(shown, "seconds", "between " + text_fixed(least, 1) + " and " + text_fixed(most, 1))
+  if: seconds < least or seconds > most
+    call: json_set_text(shown, "seconds", text_fixed(seconds, 2))
+  call: json_set(shown, "bad", json_get(report, "bad"))
+  call: json_set(shown, "gaps", json_get(report, "gaps"))
+  call: json_set(shown, "ffmpeg", text_split(music_mock_ffmpeg("filters"), "\n"))
+  call: lava_mock_note("LENGTH", json_write(shown, 0))
+  return: voice_peer_clear(mock_voice_peer)
+
+# Whether audio arrives right now.
+fn music_mock_now() -> int:
+  set before: json_number(voice_peer_report(mock_voice_peer), "frames")
+  call: task_sleep(1500.0)
+  if: json_number(voice_peer_report(mock_voice_peer), "frames") > before
+    return: lava_mock_note("NOW", "\"sound\"")
+  return: lava_mock_note("NOW", "\"silence\"")
 
 # ---- script verbs ----
 
@@ -265,6 +319,12 @@ fn music_mock_play(args string) -> int:
       call: mock_voice_epoch()
     case "audio":
       call: music_mock_audio()
+    case "length":
+      call: music_mock_length(text_to_float(json_as_text(json_item(words, 1))), text_to_float(json_as_text(json_item(words, 2))))
+    case "cut":
+      call: music_mock_cut(json_as_text(json_item(words, 1)), text_to_int(json_as_text(json_item(words, 2))))
+    case "now":
+      call: music_mock_now()
     case "heard":
       call: music_mock_heard()
     case "lavalink":

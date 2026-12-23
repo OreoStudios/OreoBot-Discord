@@ -40,6 +40,8 @@ Script verbs:
 | `music drop <code>`, `music server`, `music move <channel>`, `music kick` | the voice server closes the connection, the call moves to another server, someone moves or disconnects the bot |
 | `music commit`, `music epoch`, `music downgrade` | changes of the end-to-end encrypted group |
 | `music audio`, `music heard` | waits for the end of the audio and checks that it is exactly what ffmpeg makes of the same songs on this machine (`ffmpeg.sh`); records only whether there was any |
+| `music length <least> <most>`, `music now` | waits for the end of the audio and checks its length in seconds, with the filters ffmpeg was given; records whether there is sound at this moment |
+| `music cut <path> <percent>` | serves only the beginning of a tone from now on, or all of it again (100) |
 | `music lavalink up`, `down`, `drop`, `forget`, `noresume`, `end <reason>` | the mock Lavalink server on port 2333; `answer GET lavalink/loadtracks 200 {...}` and `answer PATCH lavalink/player ...` (or `lavalink/track`) set its answers |
 | `shutdown` | stops the bot with SIGTERM, to record what it does then; the last step |
 | `before <line>` | does a line before the bot connects, for servers it needs at its start |
@@ -53,7 +55,8 @@ Script verbs:
 Run `run.sh` as root in a throwaway Debian container with `packages.txt`,
 `socat` and `ffmpeg` installed. `expected/` holds what the Go bot did; CI compares with that
 and needs no Go. `RECORD=<Go bot> run.sh ...` records it again.
-`minecraft_websocket` and `minecraft_oessentials` show features the Go bot never had; their
+`minecraft_websocket`, `minecraft_oessentials`, `music_engine`, `music_engine_places` and
+`music_lavalink_engine` show features the Go bot never had; their
 `expected/` was recorded with this bot and read by hand.
 The Go bot is commit `888cbf7`, built with `CGO_ENABLED=0 go build .`
 

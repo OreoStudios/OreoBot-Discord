@@ -1,0 +1,10 @@
+#!/bin/bash
+# Stands in for yt-dlp.
+echo "$*" >> yt-dlp.calls
+song() { printf '{"title":"%s","webpage_url":"https://tube.test/%s","url":"%s","duration":%s}\n' "$1" "$2" "$3" "$4"; }
+case "${!#}" in
+  scsearch5:nothing) ;;
+  scsearch5:*) song Preview p https://cf-preview-media.sndcdn.com/x 100; song Mix mix http://127.0.0.1:8099/ten.wav 7200; echo "ERROR: one is private" >&2; song Found found http://127.0.0.1:8099/three.wav 100; exit 1;;
+  https://tube.test/found) song Found found http://127.0.0.1:8099/three.wav 100;;
+  *) echo "ERROR: unsupported" >&2; exit 1;;
+esac

@@ -13,5 +13,14 @@ if [ "${1:-}" = reference ]; then
   done 2> /dev/null | sha256sum | cut -d' ' -f1
   exit
 fi
+# "ffmpeg filters": the filters of every encoding, and whether it began later in the song.
+if [ "${1:-}" = filters ]; then
+  for run in $(ls $seen); do
+    mapfile -d '' args < "$seen/$run"; from=start; filter=
+    for i in "${!args[@]}"; do case "${args[$i]}" in -ss) from=later;; -af) filter=${args[$i+1]};; esac; done
+    echo "$from $filter"; rm "${seen:?}/${run:?}"
+  done | uniq
+  exit
+fi
 case " $* " in *" pipe:1 ") printf '%s\0' "$@" > "$seen/$(date +%s%N)";; esac
 exec "$real" "$@"
